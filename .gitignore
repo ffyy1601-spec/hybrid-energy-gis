@@ -1,0 +1,12 @@
+# Büyük ham Türkiye GeoTIFF dosyaları (GitHub'a sadece kesilmiş Muğla verileri yüklenir)
+turkey_solar.tif
+turkey_wind.tif
+TUR_wind-speed_100m.tif
+
+# Python önbellek ve sanal ortam dosyaları
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+templates/

@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Muğla Yenilenebilir Enerji CBS (GIS) Karar Destek Sistemi</title>
+
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- Leaflet.draw CSS & JS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+
+    <!-- GeoTIFF.js (GitHub Pages statik mod desteği için) -->
+    <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --bg-panel: #1e293b;
+            --bg-card: #0f172a;
+            --border-color: #334155;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --solar-color: #f59e0b;
+            --wind-color: #38bdf8;
+            --hybrid-color: #10b981;
+            --danger-color: #ef4444;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Üst Başlık ve Mod Çubuğu */
+        header {
+            background: linear-gradient(90deg, #0f172a 0%, #1e293b 100%);
+            border-bottom: 1px solid var(--border-color);
+            padding: 10px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            z-index: 1000;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-badge {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #f59e0b 0%, #10b981 50%, #38bdf8 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 18px;
+            color: #0f172a;
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+        }
+
+        .brand-title h1 {
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+        }
+
+        .brand-title p {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .mode-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .mode-btn {
+            border: 1px solid var(--border-color);
+            background: #0f172a;
+            color: var(--text-main);
+            padding: 8px 15px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            transition: all 0.2s ease;
+        }
+
+        .mode-btn:hover {
+            border-color: #64748b;
+            transform: translateY(-1px);
+        }
+
+        .mode-btn.active-solar {
+            background: rgba(245, 158, 11, 0.18);
+            border-color: var(--solar-color);
+            color: #fbbf24;
+            box-shadow: 0 0 14px rgba(245, 158, 11, 0.25);
+        }
+
+        .mode-btn.active-wind {
+            background: rgba(56, 189, 248, 0.18);
+            border-color: var(--wind-color);
+            color: #7dd3fc;
+            box-shadow: 0 0 14px rgba(56, 189, 248, 0.25);
+        }
+
+        .mode-btn.active-hybrid {
+            background: rgba(16, 185, 129, 0.18);
+            border-color: var(--hybrid-color);
+            color: #34d399;
+            box-shadow: 0 0 14px rgba(16, 185, 129, 0.25);
+        }
+
+        .action-btn {
+            border: 1px solid #475569;
+            background: #334155;
+            color: #f8fafc;
+            padding: 8px 13px;
+            border-radius: 8px;
+            font-size: 12.5px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.18s ease;
+        }
+
+        .action-btn:hover {
+            background: #475569;
+        }
+
+        .action-btn.draw-active {
+            background: #2563eb;
+            border-color: #60a5fa;
+        }
+
+        .opacity-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #0f172a;
+            padding: 6px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .opacity-group input[type="range"] {
+            width: 80px;
+            accent-color: var(--hybrid-color);
+            cursor: pointer;
+        }
+
+        /* Ana İçerik Düzeni */
+        .workspace {
+            flex: 1;
+            display: flex;
+            overflow: hidden;
+            position: relative;
+        }
+
+        #map {
+            flex: 1;
+            height: 100%;
+            background: #0b1120;
+        }
+
+        /* Sağ Yan Panel */
+        .sidebar {
+            width: 370px;
+            background: var(--bg-panel);
+            border-left: 1px solid var(--border-color);
+            padding: 16px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 14px;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+        }
+
+        .card-title {
+            font-size: 13px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #cbd5e1;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .badge {
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-weight: 600;
+            background: rgba(16, 185, 129, 0.15);
+            color: #34d399;
+            border: 1px solid rgba(16, 185, 129, 0.35);
+        }
+
+        .metric-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 8px;
+        }
+
+        .metric-box {
+            background: rgba(30, 41, 59, 0.65);
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 9px 10px;
+        }
+
+        .metric-box.full {
+            grid-column: span 2;
+        }
+
+        .metric-label {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-bottom: 3px;
+        }
+
+        .metric-value {
+            font-size: 16px;
+            font-weight: 700;
+        }
+
+        .metric-sub {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 7px;
+            background: #1e293b;
+            border-radius: 999px;
+            overflow: hidden;
+            margin-top: 6px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            border-radius: 999px;
+            transition: width 0.3s ease;
+        }
+
+        .hint-text {
+            font-size: 12.5px;
+            color: var(--text-muted);
+            line-height: 1.5;
+        }
+
+        .best-loc-btn {
+            margin-top: 10px;
+            width: 100%;
+            padding: 8px 12px;
+            background: rgba(239, 68, 68, 0.16);
+            color: #fca5a5;
+            border: 1px solid rgba(239, 68, 68, 0.45);
+            border-radius: 7px;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .best-loc-btn:hover {
+            background: rgba(239, 68, 68, 0.28);
+        }
+
+        /* Harita Üzeri Lejant Kutusu */
+        .legend-box {
+            position: absolute;
+            bottom: 24px;
+            left: 20px;
+            z-index: 900;
+            background: rgba(15, 23, 42, 0.92);
+            backdrop-filter: blur(8px);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 11px 14px;
+            min-width: 245px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+        }
+
+        .legend-title {
+            font-size: 12px;
+            font-weight: 600;
+            margin-bottom: 6px;
+            color: #e2e8f0;
+        }
+
+        .legend-gradient {
+            height: 12px;
+            border-radius: 6px;
+            background: linear-gradient(90deg, #2b83ba 0%, #abdda4 35%, #41ab5d 55%, #fdae61 75%, #d7191c 100%);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+        }
+
+        .legend-labels {
+            display: flex;
+            justify-content: space-between;
+            font-size: 10.5px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        /* Yükleniyor Rozeti */
+        .loading-banner {
+            position: absolute;
+            top: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 950;
+            background: rgba(15, 23, 42, 0.92);
+            border: 1px solid #38bdf8;
+            color: #e0f2fe;
+            padding: 7px 16px;
+            border-radius: 999px;
+            font-size: 12.5px;
+            font-weight: 600;
+            display: none;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+        }
+
+        /* Özel Optimal Nokta İkonu */
+        .optimal-pin {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            background: #dc2626;
+            border: 3px solid #fef08a;
+            color: #fef08a;
+            font-size: 17px;
+            box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.35), 0 4px 12px rgba(0, 0, 0, 0.6);
+            animation: pulsePin 1.8s infinite;
+        }
+
+        @keyframes pulsePin {
+            0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.65); }
+            70% { box-shadow: 0 0 0 14px rgba(220, 38, 38, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+        }
+
+        /* Leaflet Popup Özelleştirme */
+        .leaflet-popup-content-wrapper {
+            background: #0f172a;
+            color: #f8fafc;
+            border: 1px solid #334155;
+            border-radius: 10px;
+        }
+        .leaflet-popup-tip {
+            background: #0f172a;
+        }
+        .popup-title {
+            font-weight: 700;
+            font-size: 13px;
+            margin-bottom: 6px;
+            border-bottom: 1px solid #334155;
+            padding-bottom: 4px;
+            color: #38bdf8;
+        }
+        .popup-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 12px;
+            margin: 4px 0;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="brand">
+            <div class="brand-badge">CBS</div>
+            <div class="brand-title">
+                <h1>Muğla Güneş & Rüzgar Hibrit Yer Seçimi Sistemi</h1>
+                <p>Pilot Bölge: [27.1°D – 29.4°D, 36.2°K – 37.6°K] • EPSG:4326</p>
+            </div>
+        </div>
+
+        <div class="mode-controls">
+            <button id="btn-solar" class="mode-btn" onclick="setMode('solar')">
+                ☀️ Solar Mode
+            </button>
+            <button id="btn-wind" class="mode-btn" onclick="setMode('wind')">
+                💨 Wind Mode
+            </button>
+            <button id="btn-hybrid" class="mode-btn active-hybrid" onclick="setMode('hybrid')">
+                ⚡ Hybrid Mode
+            </button>
+
+            <button id="btn-draw-box" class="action-btn" onclick="startRectangleDraw()">
+                📐 Dikdörtgen Alan Seç (BBox)
+            </button>
+            <button id="btn-reset-area" class="action-btn" onclick="resetToFullMugla()">
+                🔄 Tüm Muğla
+            </button>
+
+            <div class="opacity-group">
+                <span>Saydamlık:</span>
+                <input id="opacity-slider" type="range" min="0.15" max="1.0" step="0.05" value="0.78" oninput="updateOverlayOpacity(this.value)" />
+            </div>
+        </div>
+    </header>
+
+    <div class="workspace">
+        <div id="loading-banner" class="loading-banner">
+            ⏳ Raster verisi normalize ediliyor ve uygunluk haritası üretiliyor...
+        </div>
+
+        <div id="map"></div>
+
+        <!-- Lejant -->
+        <div class="legend-box">
+            <div id="legend-mode-title" class="legend-title">Uygunluk Skoru (Hybrid Mode: 0–1)</div>
+            <div class="legend-gradient"></div>
+            <div class="legend-labels">
+                <span>0.0 (Düşük)</span>
+                <span>0.5 (Orta)</span>
+                <span>0.75 (Yüksek)</span>
+                <span>1.0 (Optimal)</span>
+            </div>
+        </div>
+
+        <!-- Sağ Bilgi ve Analiz Paneli -->
+        <aside class="sidebar">
+            <!-- 1. En Uygun Kurulum Noktası Kartı -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">⭐ En Uygun Kurulum Noktası</div>
+                    <span id="active-mode-badge" class="badge">HYBRID</span>
+                </div>
+                <div id="best-location-content">
+                    <p class="hint-text">Analiz yükleniyor...</p>
+                </div>
+            </div>
+
+            <!-- 2. Nokta Sorgulama Kartı -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">📍 Nokta Sorgulama (Point Query)</div>
+                    <span class="badge" style="background: rgba(56,189,248,0.15); color:#7dd3fc; border-color:rgba(56,189,248,0.35);">TIKLA & SORGULA</span>
+                </div>
+                <div id="point-query-content">
+                    <p class="hint-text">
+                        Harita üzerinde herhangi bir noktaya tıklayarak o koordinattaki <b>Güneş (PVOUT)</b>, <b>Rüzgar (100m m/s)</b> ve <b>Hibrit Potansiyel Skorunu (0–100)</b> görüntüleyebilirsiniz.
+                    </p>
+                </div>
+            </div>
+
+            <!-- 3. Seçili Bölge İstatistikleri -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">📊 Seçili Alan İstatistikleri</div>
+                    <span id="bbox-scope-badge" class="badge">TÜM MUĞLA</span>
+                </div>
+                <div id="region-stats-content">
+                    <p class="hint-text">İstatistikler hesaplanıyor...</p>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <script>
+        // Muğla Pilot Bölgesi Sınırları
+        const MUGLA_BOUNDS = [[36.2, 27.1], [37.6, 29.4]];
+        const BBOX_DEFAULT = { min_lon: 27.1, min_lat: 36.2, max_lon: 29.4, max_lat: 37.6 };
+
+        let currentMode = 'hybrid';
+        let currentBBox = null; // null ise tüm Muğla sınırları kullanılır
+        let suitabilityOverlay = null;
+        let optimalMarker = null;
+        let queryMarker = null;
+        let lastBestLocation = null;
+        let clientRasterCache = null; // GitHub Pages (statik ortam) için tarayıcı içi GeoTIFF önbelleği
+
+        // GitHub Pages gibi Python arka ucu olmayan statik ortamlarda mugla_solar.tif ve mugla_wind.tif dosyalarını doğrudan okur
+        async function getClientRasters() {
+            if (clientRasterCache) return clientRasterCache;
+            const [sRes, wRes] = await Promise.all([
+                fetch('./mugla_solar.tif'),
+                fetch('./mugla_wind.tif')
+            ]);
+            const [sBuf, wBuf] = await Promise.all([sRes.arrayBuffer(), wRes.arrayBuffer()]);
+            const [sTiff, wTiff] = await Promise.all([
+                GeoTIFF.fromArrayBuffer(sBuf),
+                GeoTIFF.fromArrayBuffer(wBuf)
+            ]);
+            const [sImg, wImg] = await Promise.all([sTiff.getImage(), wTiff.getImage()]);
+            const width = sImg.getWidth();
+            const height = sImg.getHeight();
+            const sRaster = (await sImg.readRasters())[0];
+            const wRaster = (await wImg.readRasters())[0];
+
+            let sMin = Infinity, sMax = -Infinity, wMin = Infinity, wMax = -Infinity;
+            for (let i = 0; i < sRaster.length; i++) {
+                const sv = sRaster[i], wv = wRaster[i];
+                if (!Number.isNaN(sv) && !Number.isNaN(wv) && sv > 0 && wv > 0) {
+                    if (sv < sMin) sMin = sv;
+                    if (sv > sMax) sMax = sv;
+                    if (wv < wMin) wMin = wv;
+                    if (wv > wMax) wMax = wv;
+                }
+            }
+            clientRasterCache = { width, height, solar: sRaster, wind: wRaster, sMin, sMax, wMin, wMax };
+            return clientRasterCache;
+        }
+
+        function sampleColorStops(t) {
+            const stops = [
+                { p: 0.00, rgb: [43, 131, 186] },
+                { p: 0.35, rgb: [171, 221, 164] },
+                { p: 0.55, rgb: [65, 171, 93] },
+                { p: 0.75, rgb: [253, 174, 97] },
+                { p: 1.00, rgb: [215, 25, 28] }
+            ];
+            const val = Math.max(0, Math.min(1, t));
+            for (let i = 0; i < stops.length - 1; i++) {
+                if (val >= stops[i].p && val <= stops[i + 1].p) {
+                    const f = (val - stops[i].p) / (stops[i + 1].p - stops[i].p);
+                    return [
+                        Math.round(stops[i].rgb[0] + f * (stops[i + 1].rgb[0] - stops[i].rgb[0])),
+                        Math.round(stops[i].rgb[1] + f * (stops[i + 1].rgb[1] - stops[i].rgb[1])),
+                        Math.round(stops[i].rgb[2] + f * (stops[i + 1].rgb[2] - stops[i].rgb[2]))
+                    ];
+                }
+            }
+            return stops[stops.length - 1].rgb;
+        }
+
+        async function computeSuitabilityClientSide(mode, bboxInput) {
+            const rasters = await getClientRasters();
+            const { width, height, solar, wind } = rasters;
+            const b = bboxInput || BBOX_DEFAULT;
+
+            const cMinLon = Math.max(BBOX_DEFAULT.min_lon, Math.min(b.min_lon, b.max_lon));
+            const cMaxLon = Math.min(BBOX_DEFAULT.max_lon, Math.max(b.min_lon, b.max_lon));
+            const cMinLat = Math.max(BBOX_DEFAULT.min_lat, Math.min(b.min_lat, b.max_lat));
+            const cMaxLat = Math.min(BBOX_DEFAULT.max_lat, Math.max(b.min_lat, b.max_lat));
+
+            if (cMaxLon <= cMinLon || cMaxLat <= cMinLat) {
+                return { error: "Seçilen alan Muğla pilot bölgesi sınırları dışında kaldı." };
+            }
+
+            const resX = (BBOX_DEFAULT.max_lon - BBOX_DEFAULT.min_lon) / width;
+            const resY = (BBOX_DEFAULT.max_lat - BBOX_DEFAULT.min_lat) / height;
+
+            const colStart = Math.max(0, Math.floor((cMinLon - BBOX_DEFAULT.min_lon) / resX));
+            const colStop = Math.min(width, Math.ceil((cMaxLon - BBOX_DEFAULT.min_lon) / resX));
+            const rowStart = Math.max(0, Math.floor((BBOX_DEFAULT.max_lat - cMaxLat) / resY));
+            const rowStop = Math.min(height, Math.ceil((BBOX_DEFAULT.max_lat - cMinLat) / resY));
+
+            const subW = colStop - colStart;
+            const subH = rowStop - rowStart;
+            if (subW <= 0 || subH <= 0) return { error: "Seçilen alan çok küçük." };
+
+            let sMin = Infinity, sMax = -Infinity, sSum = 0;
+            let wMin = Infinity, wMax = -Infinity, wSum = 0;
+            let validCount = 0;
+
+            for (let r = rowStart; r < rowStop; r++) {
+                for (let c = colStart; c < colStop; c++) {
+                    const idx = r * width + c;
+                    const sv = solar[idx], wv = wind[idx];
+                    if (!Number.isNaN(sv) && !Number.isNaN(wv) && sv > 0 && wv > 0) {
+                        if (sv < sMin) sMin = sv;
+                        if (sv > sMax) sMax = sv;
+                        if (wv < wMin) wMin = wv;
+                        if (wv > wMax) wMax = wv;
+                        sSum += sv;
+                        wSum += wv;
+                        validCount++;
+                    }
+                }
+            }
+
+            if (validCount === 0) {
+                return { error: "Seçilen alanda geçerli kara verisi bulunmuyor (tamamı deniz/su yüzeyi)." };
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = subW;
+            canvas.height = subH;
+            const ctx = canvas.getContext('2d');
+            const imgData = ctx.createImageData(subW, subH);
+            const data = imgData.data;
+
+            let bestScore = -1, bestR = rowStart, bestC = colStart;
+            let bestNormS = 0, bestNormW = 0, bestHybrid = 0, bestS = 0, bestW = 0;
+
+            const sRange = Math.max(sMax - sMin, 1e-6);
+            const wRange = Math.max(wMax - wMin, 1e-6);
+
+            for (let r = 0; r < subH; r++) {
+                for (let c = 0; c < subW; c++) {
+                    const gR = rowStart + r;
+                    const gC = colStart + c;
+                    const idx = gR * width + gC;
+                    const sv = solar[idx], wv = wind[idx];
+                    const pIdx = (r * subW + c) * 4;
+
+                    if (Number.isNaN(sv) || Number.isNaN(wv) || sv <= 0 || wv <= 0) {
+                        data[pIdx + 3] = 0;
+                        continue;
+                    }
+
+                    const normS = (sv - sMin) / sRange;
+                    const normW = (wv - wMin) / wRange;
+                    const hybrid = 0.5 * normS + 0.5 * normW;
+                    const active = mode === 'solar' ? normS : (mode === 'wind' ? normW : hybrid);
+
+                    if (active > bestScore) {
+                        bestScore = active;
+                        bestR = gR;
+                        bestC = gC;
+                        bestNormS = normS;
+                        bestNormW = normW;
+                        bestHybrid = hybrid;
+                        bestS = sv;
+                        bestW = wv;
+                    }
+
+                    const [cr, cg, cb] = sampleColorStops(active);
+                    data[pIdx] = cr;
+                    data[pIdx + 1] = cg;
+                    data[pIdx + 2] = cb;
+                    data[pIdx + 3] = 210;
+                }
+            }
+
+            ctx.putImageData(imgData, 0, 0);
+            const west = BBOX_DEFAULT.min_lon + colStart * resX;
+            const east = BBOX_DEFAULT.min_lon + colStop * resX;
+            const north = BBOX_DEFAULT.max_lat - rowStart * resY;
+            const south = BBOX_DEFAULT.max_lat - rowStop * resY;
+
+            const bestLon = BBOX_DEFAULT.min_lon + (bestC + 0.5) * resX;
+            const bestLat = BBOX_DEFAULT.max_lat - (bestR + 0.5) * resY;
+
+            return {
+                mode,
+                image_data_url: canvas.toDataURL('image/png'),
+                overlay_bounds: [[south, west], [north, east]],
+                best_location: {
+                    lat: Number(bestLat.toFixed(5)),
+                    lon: Number(bestLon.toFixed(5)),
+                    solar_kwh_kwp: Number(bestS.toFixed(2)),
+                    wind_ms: Number(bestW.toFixed(2)),
+                    norm_solar: Number(bestNormS.toFixed(3)),
+                    norm_wind: Number(bestNormW.toFixed(3)),
+                    hybrid_score_0_1: Number(bestHybrid.toFixed(3)),
+                    hybrid_score_0_100: Number((bestHybrid * 100).toFixed(1)),
+                    active_mode_score_0_100: Number((bestScore * 100).toFixed(1))
+                },
+                region_stats: {
+                    valid_pixels: validCount,
+                    solar_min: Number(sMin.toFixed(2)),
+                    solar_max: Number(sMax.toFixed(2)),
+                    solar_mean: Number((sSum / validCount).toFixed(2)),
+                    wind_min: Number(wMin.toFixed(2)),
+                    wind_max: Number(wMax.toFixed(2)),
+                    wind_mean: Number((wSum / validCount).toFixed(2))
+                }
+            };
+        }
+
+        async function queryPointClientSide(lat, lon) {
+            const rasters = await getClientRasters();
+            const { width, height, solar, wind, sMin, sMax, wMin, wMax } = rasters;
+            if (lon < BBOX_DEFAULT.min_lon || lon > BBOX_DEFAULT.max_lon || lat < BBOX_DEFAULT.min_lat || lat > BBOX_DEFAULT.max_lat) {
+                return { valid: false, message: "Seçilen nokta Muğla pilot bölgesi sınırları dışındadır.", lat, lon };
+            }
+            const resX = (BBOX_DEFAULT.max_lon - BBOX_DEFAULT.min_lon) / width;
+            const resY = (BBOX_DEFAULT.max_lat - BBOX_DEFAULT.min_lat) / height;
+            const col = Math.floor((lon - BBOX_DEFAULT.min_lon) / resX);
+            const row = Math.floor((BBOX_DEFAULT.max_lat - lat) / resY);
+            if (row < 0 || row >= height || col < 0 || col >= width) {
+                return { valid: false, message: "Seçilen nokta veri matrisi sınırları dışındadır.", lat, lon };
+            }
+            const idx = row * width + col;
+            const sv = solar[idx], wv = wind[idx];
+            if (Number.isNaN(sv) || Number.isNaN(wv) || sv <= 0 || wv <= 0) {
+                return { valid: false, message: "Deniz / Su yüzeyi veya veri olmayan alan (NoData).", lat, lon };
+            }
+            const normS = Math.max(0, Math.min(1, (sv - sMin) / Math.max(sMax - sMin, 1e-6)));
+            const normW = Math.max(0, Math.min(1, (wv - wMin) / Math.max(wMax - wMin, 1e-6)));
+            const hybrid = (0.5 * normS + 0.5 * normW) * 100;
+            return {
+                valid: true,
+                lat: Number(lat.toFixed(5)),
+                lon: Number(lon.toFixed(5)),
+                solar_kwh_kwp: Number(sv.toFixed(2)),
+                wind_ms: Number(wv.toFixed(2)),
+                norm_solar_pct: Number((normS * 100).toFixed(1)),
+                norm_wind_pct: Number((normW * 100).toFixed(1)),
+                hybrid_score: Number(hybrid.toFixed(1))
+            };
+        }
+
+        // Harita Başlatma
+        const map = L.map('map', {
+            center: [36.9, 28.25],
+            zoom: 9,
+            zoomControl: true
+        });
+
+        const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap katkıda bulunanlar'
+        });
+        const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO'
+        });
+        const esriSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Tiles &copy; Esri'
+        });
+
+        osmLayer.addTo(map);
+        L.control.layers({
+            "Standart Harita (OSM)": osmLayer,
+            "Koyu Tema (CartoDB)": cartoDark,
+            "Uydu Görüntüsü (Esri)": esriSat
+        }, null, { position: 'topright' }).addTo(map);
+
+        // Muğla Pilot Bölgesi Çerçevesi
+        const muglaBoundaryRect = L.rectangle(MUGLA_BOUNDS, {
+            color: '#94a3b8',
+            weight: 1.5,
+            dashArray: '6, 6',
+            fill: false,
+            interactive: false
+        }).addTo(map);
+
+        map.fitBounds(MUGLA_BOUNDS, { padding: [20, 20] });
+
+        // Leaflet.draw Katmanı ve Kontrolleri
+        const drawnItems = new L.FeatureGroup();
+        map.addLayer(drawnItems);
+
+        const drawControl = new L.Control.Draw({
+            position: 'topleft',
+            draw: {
+                polygon: false,
+                polyline: false,
+                circle: false,
+                circlemarker: false,
+                marker: false,
+                rectangle: {
+                    shapeOptions: {
+                        color: '#38bdf8',
+                        weight: 2,
+                        fillOpacity: 0.08
+                    }
+                }
+            },
+            edit: {
+                featureGroup: drawnItems,
+                edit: false,
+                remove: true
+            }
+        });
+        map.addControl(drawControl);
+
+        const rectangleDrawer = new L.Draw.Rectangle(map, drawControl.options.draw.rectangle);
+
+        function startRectangleDraw() {
+            rectangleDrawer.enable();
+            document.getElementById('btn-draw-box').classList.add('draw-active');
+        }
+
+        map.on(L.Draw.Event.DRAWSTOP, function () {
+            document.getElementById('btn-draw-box').classList.remove('draw-active');
+        });
+
+        // Dikdörtgen Alan Seçildiğinde
+        map.on(L.Draw.Event.CREATED, function (event) {
+            drawnItems.clearLayers();
+            const layer = event.layer;
+            drawnItems.addLayer(layer);
+
+            const b = layer.getBounds();
+            currentBBox = {
+                min_lon: b.getWest(),
+                min_lat: b.getSouth(),
+                max_lon: b.getEast(),
+                max_lat: b.getNorth()
+            };
+            document.getElementById('bbox-scope-badge').textContent = 'SEÇİLİ ALAN';
+            runSuitabilityAnalysis();
+        });
+
+        map.on(L.Draw.Event.DELETED, function () {
+            currentBBox = null;
+            document.getElementById('bbox-scope-badge').textContent = 'TÜM MUĞLA';
+            runSuitabilityAnalysis();
+        });
+
+        // Mod Değiştirme ("Solar Mode", "Wind Mode", "Hybrid Mode")
+        function setMode(mode) {
+            currentMode = mode;
+            document.getElementById('btn-solar').className = 'mode-btn' + (mode === 'solar' ? ' active-solar' : '');
+            document.getElementById('btn-wind').className = 'mode-btn' + (mode === 'wind' ? ' active-wind' : '');
+            document.getElementById('btn-hybrid').className = 'mode-btn' + (mode === 'hybrid' ? ' active-hybrid' : '');
+
+            document.getElementById('active-mode-badge').textContent = mode.toUpperCase();
+            const titles = {
+                solar: 'Uygunluk Skoru (Solar Mode: 0–1)',
+                wind: 'Uygunluk Skoru (Wind Mode: 0–1)',
+                hybrid: 'Uygunluk Skoru (Hybrid Mode: 0–1)'
+            };
+            document.getElementById('legend-mode-title').textContent = titles[mode];
+            runSuitabilityAnalysis();
+        }
+
+        function resetToFullMugla() {
+            drawnItems.clearLayers();
+            currentBBox = null;
+            document.getElementById('bbox-scope-badge').textContent = 'TÜM MUĞLA';
+            map.fitBounds(MUGLA_BOUNDS, { padding: [20, 20] });
+            runSuitabilityAnalysis();
+        }
+
+        function updateOverlayOpacity(val) {
+            if (suitabilityOverlay) {
+                suitabilityOverlay.setOpacity(parseFloat(val));
+            }
+        }
+
+        // Arka Planda Min-Max Normalizasyon ve Uygunluk Haritası Üretimi
+        async function runSuitabilityAnalysis() {
+            const banner = document.getElementById('loading-banner');
+            banner.style.display = 'block';
+
+            try {
+                let data = null;
+                try {
+                    const response = await fetch('/api/suitability', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            mode: currentMode,
+                            bbox: currentBBox
+                        })
+                    });
+                    if (response.ok) {
+                        data = await response.json();
+                    } else if (response.status === 400) {
+                        data = await response.json();
+                    } else {
+                        data = await computeSuitabilityClientSide(currentMode, currentBBox);
+                    }
+                } catch (_err) {
+                    data = await computeSuitabilityClientSide(currentMode, currentBBox);
+                }
+
+                if (data.error) {
+                    alert(data.error || 'Uygunluk analizi sırasında bir hata oluştu.');
+                    return;
+                }
+
+                // 1. Isı Haritası Katmanını (ImageOverlay) Güncelle
+                const opacity = parseFloat(document.getElementById('opacity-slider').value);
+                if (suitabilityOverlay) {
+                    map.removeLayer(suitabilityOverlay);
+                }
+                suitabilityOverlay = L.imageOverlay(data.image_data_url, data.overlay_bounds, {
+                    opacity: opacity,
+                    interactive: false
+                }).addTo(map);
+
+                // 2. En Uygun Kurulum Noktası (Best Optimal Location) İşaretçisini Güncelle
+                const best = data.best_location;
+                lastBestLocation = best;
+
+                if (optimalMarker) {
+                    map.removeLayer(optimalMarker);
+                }
+
+                const starIcon = L.divIcon({
+                    className: '',
+                    html: '<div class="optimal-pin" title="En Uygun Kurulum Noktası">★</div>',
+                    iconSize: [34, 34],
+                    iconAnchor: [17, 17],
+                    popupAnchor: [0, -18]
+                });
+
+                optimalMarker = L.marker([best.lat, best.lon], { icon: starIcon, zIndexOffset: 1000 }).addTo(map);
+                optimalMarker.bindPopup(`
+                    <div>
+                        <div class="popup-title">⭐ En Uygun Kurulum Noktası (${currentMode.toUpperCase()})</div>
+                        <div class="popup-row"><span>Koordinat:</span><b>${best.lat.toFixed(4)}°K, ${best.lon.toFixed(4)}°D</b></div>
+                        <div class="popup-row"><span>Güneş (PVOUT):</span><b style="color:#fbbf24">${best.solar_kwh_kwp} kWh/kWp</b></div>
+                        <div class="popup-row"><span>Rüzgar (100m):</span><b style="color:#38bdf8">${best.wind_ms} m/s</b></div>
+                        <div class="popup-row"><span>Seçili Mod Skoru:</span><b style="color:#34d399">${best.active_mode_score_0_100} / 100</b></div>
+                        <div class="popup-row"><span>Hibrit Skor (0-1):</span><b>${best.hybrid_score_0_1}</b></div>
+                    </div>
+                `);
+
+                // 3. Yan Panel - En Uygun Nokta Kartını Güncelle
+                document.getElementById('best-location-content').innerHTML = `
+                    <div class="metric-grid">
+                        <div class="metric-box full">
+                            <div class="metric-label">Optimal Koordinat (EPSG:4326)</div>
+                            <div class="metric-value" style="font-size:14.5px; color:#fca5a5;">
+                                ${best.lat.toFixed(5)}° K, ${best.lon.toFixed(5)}° D
+                            </div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-label">Güneş (PVOUT)</div>
+                            <div class="metric-value" style="color:#fbbf24;">${best.solar_kwh_kwp}</div>
+                            <div class="metric-sub">kWh/kWp (Norm: ${best.norm_solar})</div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-label">Rüzgar Hızı (100m)</div>
+                            <div class="metric-value" style="color:#38bdf8;">${best.wind_ms}</div>
+                            <div class="metric-sub">m/s (Norm: ${best.norm_wind})</div>
+                        </div>
+                        <div class="metric-box full">
+                            <div class="metric-label">Hibrit Skor (0.5×Norm_Solar + 0.5×Norm_Wind)</div>
+                            <div class="metric-value" style="color:#34d399;">
+                                ${best.hybrid_score_0_1} <span style="font-size:12px; color:#94a3b8;">(${best.hybrid_score_0_100} / 100)</span>
+                            </div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" style="width:${best.active_mode_score_0_100}%; background:linear-gradient(90deg,#10b981,#ef4444);"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="best-loc-btn" onclick="focusBestLocation()">
+                        🎯 En Uygun Kurulum Noktasına Odaklan
+                    </button>
+                `;
+
+                // 4. Yan Panel - Bölge İstatistiklerini Güncelle
+                const st = data.region_stats;
+                document.getElementById('region-stats-content').innerHTML = `
+                    <div class="metric-grid">
+                        <div class="metric-box">
+                            <div class="metric-label">Güneş Min / Max</div>
+                            <div class="metric-value" style="font-size:13.5px; color:#fbbf24;">${st.solar_min} – ${st.solar_max}</div>
+                            <div class="metric-sub">Ort: ${st.solar_mean} kWh/kWp</div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-label">Rüzgar Min / Max</div>
+                            <div class="metric-value" style="font-size:13.5px; color:#38bdf8;">${st.wind_min} – ${st.wind_max}</div>
+                            <div class="metric-sub">Ort: ${st.wind_mean} m/s</div>
+                        </div>
+                        <div class="metric-box full">
+                            <div class="metric-label">Geçerli Kara Pikseli Sayısı (Deniz Hariç)</div>
+                            <div class="metric-value" style="font-size:14px;">${st.valid_pixels.toLocaleString('tr-TR')} piksel</div>
+                        </div>
+                    </div>
+                `;
+            } catch (err) {
+                console.error(err);
+            } finally {
+                banner.style.display = 'none';
+            }
+        }
+
+        function focusBestLocation() {
+            if (!lastBestLocation) return;
+            map.setView([lastBestLocation.lat, lastBestLocation.lon], 12, { animate: true });
+            if (optimalMarker) {
+                optimalMarker.openPopup();
+            }
+        }
+
+        // Haritada Nokta Sorgulama (Tıklama Olayı)
+        map.on('click', async function (e) {
+            const lat = e.latlng.lat;
+            const lon = e.latlng.lng;
+
+            try {
+                let data = null;
+                try {
+                    const res = await fetch(`/api/query_point?lat=${lat}&lon=${lon}`);
+                    if (res.ok) {
+                        data = await res.json();
+                    } else {
+                        data = await queryPointClientSide(lat, lon);
+                    }
+                } catch (_err) {
+                    data = await queryPointClientSide(lat, lon);
+                }
+
+                if (queryMarker) {
+                    map.removeLayer(queryMarker);
+                }
+
+                if (!data.valid) {
+                    L.popup()
+                        .setLatLng([lat, lon])
+                        .setContent(`
+                            <div>
+                                <div class="popup-title" style="color:#f87171;">⚠️ Veri Yok (NoData)</div>
+                                <div style="font-size:12px;">${data.message}</div>
+                                <div style="font-size:11px; color:#94a3b8; margin-top:4px;">Koordinat: ${lat.toFixed(4)}°K, ${lon.toFixed(4)}°D</div>
+                            </div>
+                        `)
+                        .openOn(map);
+
+                    document.getElementById('point-query-content').innerHTML = `
+                        <p class="hint-text" style="color:#fca5a5;">
+                            <b>${lat.toFixed(4)}°K, ${lon.toFixed(4)}°D:</b> ${data.message}
+                        </p>
+                    `;
+                    return;
+                }
+
+                queryMarker = L.circleMarker([lat, lon], {
+                    radius: 7,
+                    color: '#38bdf8',
+                    weight: 2,
+                    fillColor: '#0284c7',
+                    fillOpacity: 0.9
+                }).addTo(map);
+
+                const popupHtml = `
+                    <div>
+                        <div class="popup-title">📍 Nokta Potansiyel Sorgusu</div>
+                        <div class="popup-row"><span>Koordinat:</span><b>${data.lat.toFixed(4)}°K, ${data.lon.toFixed(4)}°D</b></div>
+                        <div class="popup-row"><span>Güneş (PVOUT):</span><b style="color:#fbbf24">${data.solar_kwh_kwp} kWh/kWp</b></div>
+                        <div class="popup-row"><span>Rüzgar (100m):</span><b style="color:#38bdf8">${data.wind_ms} m/s</b></div>
+                        <div class="popup-row"><span>Hibrit Skor:</span><b style="color:#34d399">${data.hybrid_score} / 100</b></div>
+                    </div>
+                `;
+                queryMarker.bindPopup(popupHtml).openPopup();
+
+                document.getElementById('point-query-content').innerHTML = `
+                    <div class="metric-grid">
+                        <div class="metric-box full">
+                            <div class="metric-label">Seçilen Koordinat</div>
+                            <div class="metric-value" style="font-size:14px;">${data.lat.toFixed(5)}° K, ${data.lon.toFixed(5)}° D</div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-label">Güneş (PVOUT)</div>
+                            <div class="metric-value" style="color:#fbbf24;">${data.solar_kwh_kwp}</div>
+                            <div class="metric-sub">kWh/kWp (%${data.norm_solar_pct})</div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" style="width:${data.norm_solar_pct}%; background:#f59e0b;"></div>
+                            </div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-label">Rüzgar (100m)</div>
+                            <div class="metric-value" style="color:#38bdf8;">${data.wind_ms}</div>
+                            <div class="metric-sub">m/s (%${data.norm_wind_pct})</div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" style="width:${data.norm_wind_pct}%; background:#38bdf8;"></div>
+                            </div>
+                        </div>
+                        <div class="metric-box full">
+                            <div class="metric-label">Hibrit Potansiyel Skoru (0 – 100)</div>
+                            <div class="metric-value" style="color:#34d399;">${data.hybrid_score} / 100</div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" style="width:${data.hybrid_score}%; background:#10b981;"></div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            } catch (err) {
+                console.error(err);
+            }
+        });
+
+        // Sayfa Açılışında Muğla Hibrit Uygunluk Haritasını Yükle
+        window.addEventListener('DOMContentLoaded', () => {
+            runSuitabilityAnalysis();
+        });
+    </script>
+</body>
+</html>
