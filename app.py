@@ -96,8 +96,11 @@ ERA5_MONTHLY_GRIDS = {}
 
 def get_era5_monthly_grids(month_index: int):
     """
-    Seçilen ay indeksine ait ERA5 0.25° güneş (kWh/m2/gün) ve rüzgar (m/s) matrislerini
-    bilinear yeniden örnekleme ile Muğla 560x920 kara maskesine hizalar ve önbelleğe alır.
+    250m Mevsimsel Ölçek İndirgeme (Delta / Oransal Downscaling):
+    ERA5'in seçilen aydaki değerinin kendi yıllık ortalamasına oranını (mevsimsel çarpan)
+    bilinear enterpolasyonla 560x920 (250m) matrise yayar ve Global Atlas (250m)
+    topoğrafya/pürüzlülük haritasıyla çarpar. Böylece hem 250m gerçek tepe/vadi detayı
+    hem de ERA5'in gerçek mevsimsel etkisi birlikte korunur.
     """
     if ERA5_DATA is None:
         return None, None
@@ -108,15 +111,18 @@ def get_era5_monthly_grids(month_index: int):
     lons = ERA5_DATA["lons"]
     n_lat, n_lon = len(lats), len(lons)
 
-    sol_coarse = np.zeros((n_lat, n_lon), dtype=np.float32)
-    win_coarse = np.zeros((n_lat, n_lon), dtype=np.float32)
+    sol_ratio_coarse = np.ones((n_lat, n_lon), dtype=np.float32)
+    win_ratio_coarse = np.ones((n_lat, n_lon), dtype=np.float32)
     for i in range(n_lat):
         for j in range(n_lon):
             cell = ERA5_DATA["cells"][f"{i}_{j}"]
-            sol_coarse[i, j] = float(cell["monthly_solar"][month_index])
-            win_coarse[i, j] = float(cell["monthly_wind"][month_index])
+            ms = float(cell["monthly_solar"][month_index])
+            mw = float(cell["monthly_wind"][month_index])
+            ann_s = max(float(np.mean(cell["monthly_solar"])), 0.1)
+            ann_w = max(float(np.mean(cell["monthly_wind"])), 0.1)
+            sol_ratio_coarse[i, j] = ms / ann_s
+            win_ratio_coarse[i, j] = mw / ann_w
 
-    # ERA5 lats azalan (37.75 -> 36.0), lons artan (27.0 -> 29.5)
     step_lat = abs(lats[1] - lats[0]) if n_lat > 1 else 0.25
     step_lon = abs(lons[1] - lons[0]) if n_lon > 1 else 0.25
     src_transform = transform_from_bounds(
@@ -130,12 +136,12 @@ def get_era5_monthly_grids(month_index: int):
 
     h, w = DATA["shape"]
     dst_transform = DATA["transform"]
-    sol_fine = np.full((h, w), np.nan, dtype=np.float32)
-    win_fine = np.full((h, w), np.nan, dtype=np.float32)
+    sol_ratio_fine = np.ones((h, w), dtype=np.float32)
+    win_ratio_fine = np.ones((h, w), dtype=np.float32)
 
     reproject(
-        source=sol_coarse,
-        destination=sol_fine,
+        source=sol_ratio_coarse,
+        destination=sol_ratio_fine,
         src_transform=src_transform,
         src_crs="EPSG:4326",
         dst_transform=dst_transform,
@@ -143,8 +149,8 @@ def get_era5_monthly_grids(month_index: int):
         resampling=Resampling.bilinear,
     )
     reproject(
-        source=win_coarse,
-        destination=win_fine,
+        source=win_ratio_coarse,
+        destination=win_ratio_fine,
         src_transform=src_transform,
         src_crs="EPSG:4326",
         dst_transform=dst_transform,
@@ -152,7 +158,12 @@ def get_era5_monthly_grids(month_index: int):
         resampling=Resampling.bilinear,
     )
 
-    # Deniz/su yüzeylerini Muğla 250m kara maskesiyle şeffaf bırak
+    # 250m Downscaled Aylık Haritalar:
+    # Güneş: Global Atlas PVOUT (kWh/kWp/yıl) -> günlük eşdeğer GHI (kWh/m²/gün) * mevsimsel oran
+    # Rüzgar: Global Atlas 100m (m/s) * mevsimsel oran
+    sol_fine = (DATA["solar"] / (365.0 * 0.78)) * sol_ratio_fine
+    win_fine = DATA["wind"] * win_ratio_fine
+
     sea_mask = np.isnan(DATA["solar"]) | np.isnan(DATA["wind"])
     sol_fine[sea_mask] = np.nan
     win_fine[sea_mask] = np.nan

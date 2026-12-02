@@ -802,14 +802,19 @@
             const c10 = era5.cells[`${i1}_${j0}`];
             const c11 = era5.cells[`${i1}_${j1}`];
 
-            const interp = (key) => {
-                const v00 = c00[key][monthIdx], v01 = c01[key][monthIdx];
-                const v10 = c10[key][monthIdx], v11 = c11[key][monthIdx];
+            const cellRatio = (c, key) => {
+                const arr = c[key];
+                const meanVal = arr.reduce((acc, v) => acc + v, 0) / Math.max(arr.length, 1);
+                return arr[monthIdx] / Math.max(meanVal, 0.1);
+            };
+            const interpRatio = (key) => {
+                const v00 = cellRatio(c00, key), v01 = cellRatio(c01, key);
+                const v10 = cellRatio(c10, key), v11 = cellRatio(c11, key);
                 const top = v00 * (1 - tx) + v01 * tx;
                 const bot = v10 * (1 - tx) + v11 * tx;
                 return top * (1 - ty) + bot * ty;
             };
-            return { s: interp('monthly_solar'), w: interp('monthly_wind') };
+            return { sRatio: interpRatio('monthly_solar'), wRatio: interpRatio('monthly_wind') };
         }
 
         async function computeSuitabilityClientSide(mode, bboxInput, wSolar, monthIndex) {
@@ -875,7 +880,8 @@
                     if (isMonthly) {
                         const lonCenter = BBOX_DEFAULT.min_lon + (gC + 0.5) * resX;
                         const smp = bilinearSampleEra5(era5, latCenter, lonCenter, monthIndex);
-                        sv = smp.s; wv = smp.w;
+                        sv = (baseS / (365.0 * 0.78)) * smp.sRatio;
+                        wv = baseW * smp.wRatio;
                     }
                     subSol[lIdx] = sv;
                     subWin[lIdx] = wv;
@@ -1011,17 +1017,15 @@
                 const era5 = await getClientEra5();
                 if (era5 && era5.month_labels[monthIndex]) {
                     const smp = bilinearSampleEra5(era5, lat, lon, monthIndex);
-                    sv = smp.s; wv = smp.w;
-                    loS = Infinity; hiS = -Infinity; loW = Infinity; hiW = -Infinity;
-                    Object.values(era5.cells).forEach(c => {
-                        const cs = c.monthly_solar[monthIndex], cw = c.monthly_wind[monthIndex];
-                        if (cs < loS) loS = cs;
-                        if (cs > hiS) hiS = cs;
-                        if (cw < loW) loW = cw;
-                        if (cw > hiW) hiW = cw;
-                    });
+                    sv = (baseS / (365.0 * 0.78)) * smp.sRatio;
+                    wv = baseW * smp.wRatio;
+                    // Bölgesel ölçekleme için yaklaşık min/max
+                    loS = (sMin / (365.0 * 0.78)) * smp.sRatio;
+                    hiS = (sMax / (365.0 * 0.78)) * smp.sRatio;
+                    loW = wMin * smp.wRatio;
+                    hiW = wMax * smp.wRatio;
                     isMonthly = true;
-                    periodLabel = `${era5.month_labels[monthIndex]} (ERA5)`;
+                    periodLabel = `${era5.month_labels[monthIndex]} (ERA5 + 250m)`;
                     solarUnit = 'kWh/m²/gün';
                 }
             }
