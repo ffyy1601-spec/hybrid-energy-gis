@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Muğla Yenilenebilir Enerji CBS (GIS) Karar Destek Sistemi</title>
+    <title>Muğla Yenilenebilir Enerji CBS (GIS) & ERA5 Karar Destek Sistemi</title>
 
     <!-- Leaflet CSS & JS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -15,6 +15,12 @@
 
     <!-- GeoTIFF.js (GitHub Pages statik mod desteği için) -->
     <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+
+    <!-- Chart.js (ERA5 Zaman Serisi Grafikleri için) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+    <!-- html2pdf.js (Tek Sayfalık Türkçe Destekli PDF Fizibilite Raporu için) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -51,54 +57,53 @@
             overflow: hidden;
         }
 
-        /* Üst Başlık ve Mod Çubuğu */
         header {
             background: linear-gradient(90deg, #0f172a 0%, #1e293b 100%);
             border-bottom: 1px solid var(--border-color);
-            padding: 10px 20px;
+            padding: 9px 18px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             flex-wrap: wrap;
-            gap: 12px;
+            gap: 10px;
             z-index: 1000;
         }
 
         .brand {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 11px;
         }
 
         .brand-badge {
-            width: 38px;
-            height: 38px;
+            width: 36px;
+            height: 36px;
             border-radius: 10px;
             background: linear-gradient(135deg, #f59e0b 0%, #10b981 50%, #38bdf8 100%);
             display: flex;
             align-items: center;
             justify-content: center;
             font-weight: 700;
-            font-size: 18px;
+            font-size: 16px;
             color: #0f172a;
             box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
         }
 
         .brand-title h1 {
-            font-size: 16px;
+            font-size: 15px;
             font-weight: 700;
             letter-spacing: -0.01em;
         }
 
         .brand-title p {
-            font-size: 12px;
+            font-size: 11.5px;
             color: var(--text-muted);
         }
 
         .mode-controls {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 7px;
             flex-wrap: wrap;
         }
 
@@ -106,14 +111,14 @@
             border: 1px solid var(--border-color);
             background: #0f172a;
             color: var(--text-main);
-            padding: 8px 15px;
+            padding: 7px 13px;
             border-radius: 8px;
-            font-size: 13px;
+            font-size: 12.5px;
             font-weight: 600;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
-            gap: 7px;
+            gap: 6px;
             transition: all 0.2s ease;
         }
 
@@ -147,9 +152,9 @@
             border: 1px solid #475569;
             background: #334155;
             color: #f8fafc;
-            padding: 8px 13px;
+            padding: 7px 11px;
             border-radius: 8px;
-            font-size: 12.5px;
+            font-size: 12px;
             font-weight: 500;
             cursor: pointer;
             transition: all 0.18s ease;
@@ -164,25 +169,72 @@
             border-color: #60a5fa;
         }
 
-        .opacity-group {
+        .export-btn {
+            border: 1px solid rgba(16, 185, 129, 0.55);
+            background: rgba(16, 185, 129, 0.16);
+            color: #6ee7b7;
+            padding: 7px 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.18s ease;
+        }
+
+        .export-btn:hover {
+            background: rgba(16, 185, 129, 0.3);
+            transform: translateY(-1px);
+        }
+
+        .export-btn.pdf-btn {
+            border-color: rgba(245, 158, 11, 0.55);
+            background: rgba(245, 158, 11, 0.16);
+            color: #fcd34d;
+        }
+
+        .export-btn.pdf-btn:hover {
+            background: rgba(245, 158, 11, 0.3);
+        }
+
+        .period-select {
+            border: 1px solid #38bdf8;
+            background: #0f172a;
+            color: #e0f2fe;
+            padding: 6px 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            outline: none;
+        }
+
+        .period-select:hover {
+            border-color: #7dd3fc;
+        }
+
+        .slider-group {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 7px;
             background: #0f172a;
-            padding: 6px 12px;
+            padding: 5px 10px;
             border-radius: 8px;
             border: 1px solid var(--border-color);
-            font-size: 12px;
+            font-size: 11.5px;
             color: var(--text-muted);
         }
 
-        .opacity-group input[type="range"] {
-            width: 80px;
+        .slider-group input[type="range"] {
+            width: 78px;
             accent-color: var(--hybrid-color);
             cursor: pointer;
         }
 
-        /* Ana İçerik Düzeni */
+        .weight-label {
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
         .workspace {
             flex: 1;
             display: flex;
@@ -196,36 +248,78 @@
             background: #0b1120;
         }
 
-        /* Sağ Yan Panel */
         .sidebar {
-            width: 370px;
+            width: 420px;
             background: var(--bg-panel);
             border-left: 1px solid var(--border-color);
-            padding: 16px;
+            padding: 14px;
             overflow-y: auto;
             display: flex;
             flex-direction: column;
-            gap: 14px;
+            gap: 12px;
+            transition: width 0.25s ease, padding 0.25s ease, opacity 0.2s ease;
+            flex-shrink: 0;
+        }
+
+        .sidebar.collapsed {
+            width: 0;
+            padding: 0;
+            border-left: none;
+            overflow: hidden;
+            opacity: 0;
+        }
+
+        .sidebar-toggle-btn {
+            position: absolute;
+            top: 50%;
+            right: 420px;
+            transform: translateY(-50%);
+            z-index: 960;
+            background: rgba(15, 23, 42, 0.94);
+            color: #e2e8f0;
+            border: 1px solid var(--border-color);
+            border-right: none;
+            border-radius: 10px 0 0 10px;
+            padding: 12px 7px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 700;
+            box-shadow: -4px 0 14px rgba(0, 0, 0, 0.4);
+            transition: right 0.25s ease, background 0.18s ease;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .sidebar-toggle-btn:hover {
+            background: #1e293b;
+            color: #38bdf8;
+        }
+
+        .sidebar-toggle-btn.collapsed {
+            right: 0;
+            padding: 12px 10px;
         }
 
         .card {
             background: var(--bg-card);
             border: 1px solid var(--border-color);
             border-radius: 10px;
-            padding: 14px;
+            padding: 13px;
         }
 
         .card-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 10px;
-            padding-bottom: 8px;
+            margin-bottom: 9px;
+            padding-bottom: 7px;
             border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+            gap: 8px;
         }
 
         .card-title {
-            font-size: 13px;
+            font-size: 12.5px;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.04em;
@@ -236,27 +330,28 @@
         }
 
         .badge {
-            font-size: 11px;
+            font-size: 10.5px;
             padding: 2px 8px;
             border-radius: 999px;
             font-weight: 600;
             background: rgba(16, 185, 129, 0.15);
             color: #34d399;
             border: 1px solid rgba(16, 185, 129, 0.35);
+            white-space: nowrap;
         }
 
         .metric-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 8px;
-            margin-top: 8px;
+            margin-top: 6px;
         }
 
         .metric-box {
             background: rgba(30, 41, 59, 0.65);
             border: 1px solid #334155;
             border-radius: 8px;
-            padding: 9px 10px;
+            padding: 8px 10px;
         }
 
         .metric-box.full {
@@ -264,29 +359,29 @@
         }
 
         .metric-label {
-            font-size: 11px;
+            font-size: 10.5px;
             color: var(--text-muted);
             margin-bottom: 3px;
         }
 
         .metric-value {
-            font-size: 16px;
+            font-size: 15px;
             font-weight: 700;
         }
 
         .metric-sub {
-            font-size: 11px;
+            font-size: 10.5px;
             color: var(--text-muted);
             margin-top: 2px;
         }
 
         .progress-bar {
             width: 100%;
-            height: 7px;
+            height: 6px;
             background: #1e293b;
             border-radius: 999px;
             overflow: hidden;
-            margin-top: 6px;
+            margin-top: 5px;
         }
 
         .progress-fill {
@@ -296,20 +391,20 @@
         }
 
         .hint-text {
-            font-size: 12.5px;
+            font-size: 12px;
             color: var(--text-muted);
             line-height: 1.5;
         }
 
         .best-loc-btn {
-            margin-top: 10px;
+            margin-top: 9px;
             width: 100%;
-            padding: 8px 12px;
+            padding: 7px 12px;
             background: rgba(239, 68, 68, 0.16);
             color: #fca5a5;
             border: 1px solid rgba(239, 68, 68, 0.45);
             border-radius: 7px;
-            font-size: 12.5px;
+            font-size: 12px;
             font-weight: 600;
             cursor: pointer;
             transition: all 0.2s;
@@ -319,7 +414,50 @@
             background: rgba(239, 68, 68, 0.28);
         }
 
-        /* Harita Üzeri Lejant Kutusu */
+        /* ERA5 Grafik Kontrolleri */
+        .chart-tabs {
+            display: inline-flex;
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 7px;
+            padding: 2px;
+            gap: 2px;
+        }
+
+        .chart-tab {
+            border: none;
+            background: transparent;
+            color: var(--text-muted);
+            font-size: 11px;
+            font-weight: 600;
+            padding: 3px 9px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .chart-tab.active {
+            background: #334155;
+            color: #f8fafc;
+        }
+
+        .chart-wrapper {
+            position: relative;
+            height: 195px;
+            width: 100%;
+            margin-top: 8px;
+        }
+
+        .validation-strip {
+            margin-top: 8px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px dashed #475569;
+            font-size: 11px;
+            line-height: 1.45;
+            color: #cbd5e1;
+        }
+
         .legend-box {
             position: absolute;
             bottom: 24px;
@@ -356,7 +494,6 @@
             margin-top: 4px;
         }
 
-        /* Yükleniyor Rozeti */
         .loading-banner {
             position: absolute;
             top: 16px;
@@ -374,7 +511,6 @@
             box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
         }
 
-        /* Özel Optimal Nokta İkonu */
         .optimal-pin {
             display: flex;
             align-items: center;
@@ -396,7 +532,6 @@
             100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
         }
 
-        /* Leaflet Popup Özelleştirme */
         .leaflet-popup-content-wrapper {
             background: #0f172a;
             color: #f8fafc;
@@ -429,32 +564,36 @@
         <div class="brand">
             <div class="brand-badge">CBS</div>
             <div class="brand-title">
-                <h1>Muğla Güneş & Rüzgar Hibrit Yer Seçimi Sistemi</h1>
-                <p>Pilot Bölge: [27.1°D – 29.4°D, 36.2°K – 37.6°K] • EPSG:4326</p>
+                <h1>Muğla Güneş & Rüzgar Hibrit Yer Seçimi + ERA5 Analizi</h1>
+                <p>Global Atlas (250m) + ECMWF ERA5 Reanalysis (NetCDF) • EPSG:4326</p>
             </div>
         </div>
 
         <div class="mode-controls">
-            <button id="btn-solar" class="mode-btn" onclick="setMode('solar')">
-                ☀️ Solar Mode
-            </button>
-            <button id="btn-wind" class="mode-btn" onclick="setMode('wind')">
-                💨 Wind Mode
-            </button>
-            <button id="btn-hybrid" class="mode-btn active-hybrid" onclick="setMode('hybrid')">
-                ⚡ Hybrid Mode
-            </button>
+            <select id="period-select" class="period-select" onchange="setPeriod(this.value)" title="Yıllık Global Atlas veya ERA5 Ay Ay Harita Seçimi">
+                <option value="annual">📅 Yıllık (Global Atlas 250m)</option>
+            </select>
 
-            <button id="btn-draw-box" class="action-btn" onclick="startRectangleDraw()">
-                📐 Dikdörtgen Alan Seç (BBox)
-            </button>
-            <button id="btn-reset-area" class="action-btn" onclick="resetToFullMugla()">
-                🔄 Tüm Muğla
-            </button>
+            <button id="btn-solar" class="mode-btn" onclick="setMode('solar')">☀️ Solar</button>
+            <button id="btn-wind" class="mode-btn" onclick="setMode('wind')">💨 Wind</button>
+            <button id="btn-hybrid" class="mode-btn active-hybrid" onclick="setMode('hybrid')">⚡ Hybrid</button>
 
-            <div class="opacity-group">
-                <span>Saydamlık:</span>
-                <input id="opacity-slider" type="range" min="0.15" max="1.0" step="0.05" value="0.78" oninput="updateOverlayOpacity(this.value)" />
+            <div class="slider-group" title="Hibrit Mod için MCDA Güneş / Rüzgar Ağırlığı">
+                <span class="weight-label" style="color:#fbbf24;" id="lbl-w-solar">☀️ 50%</span>
+                <input id="weight-slider" type="range" min="0" max="100" step="5" value="50"
+                       oninput="previewWeightChange(this.value)" onchange="applyWeightChange(this.value)" />
+                <span class="weight-label" style="color:#38bdf8;" id="lbl-w-wind">💨 50%</span>
+            </div>
+
+            <button id="btn-draw-box" class="action-btn" onclick="startRectangleDraw()">📐 Alan Seç</button>
+            <button id="btn-reset-area" class="action-btn" onclick="resetToFullMugla()">🔄 Tüm Muğla</button>
+            <button id="btn-export-pdf" class="export-btn pdf-btn" onclick="downloadPdfReport()" title="Tek Sayfalık Fizibilite Raporu (PDF)">📄 PDF Rapor</button>
+            <button id="btn-export-csv" class="export-btn" onclick="downloadCsvReport()" title="ERA5 Zaman Serisi ve Özet Verisi (CSV)">📊 CSV</button>
+
+            <div class="slider-group">
+                <span>Opaklık:</span>
+                <input id="opacity-slider" type="range" min="0.15" max="1.0" step="0.05" value="0.78"
+                       oninput="updateOverlayOpacity(this.value)" />
             </div>
         </div>
     </header>
@@ -478,9 +617,32 @@
             </div>
         </div>
 
+        <!-- Panel Aç/Kapat Düğmesi -->
+        <button id="sidebar-toggle" class="sidebar-toggle-btn" onclick="toggleSidebar()" title="Veri Panelini Gizle / Göster">
+            ❯
+        </button>
+
         <!-- Sağ Bilgi ve Analiz Paneli -->
-        <aside class="sidebar">
-            <!-- 1. En Uygun Kurulum Noktası Kartı -->
+        <aside id="sidebar" class="sidebar">
+            <!-- 1. ERA5 Zaman Serisi & Doğrulama Kartı -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">📈 ERA5 Zaman Serisi & Doğrulama</div>
+                    <div class="chart-tabs">
+                        <button id="tab-monthly" class="chart-tab active" onclick="setEra5View('monthly')">Aylık</button>
+                        <button id="tab-daily" class="chart-tab" onclick="setEra5View('daily')">Günlük</button>
+                    </div>
+                </div>
+                <div id="era5-subtitle" class="hint-text" style="font-size:11.5px;">
+                    ERA5 Reanalysis verisi yükleniyor...
+                </div>
+                <div class="chart-wrapper">
+                    <canvas id="era5Chart"></canvas>
+                </div>
+                <div id="era5-metrics-area"></div>
+            </div>
+
+            <!-- 2. En Uygun Kurulum Noktası Kartı -->
             <div class="card">
                 <div class="card-header">
                     <div class="card-title">⭐ En Uygun Kurulum Noktası</div>
@@ -491,7 +653,7 @@
                 </div>
             </div>
 
-            <!-- 2. Nokta Sorgulama Kartı -->
+            <!-- 3. Nokta Sorgulama Kartı -->
             <div class="card">
                 <div class="card-header">
                     <div class="card-title">📍 Nokta Sorgulama (Point Query)</div>
@@ -499,12 +661,12 @@
                 </div>
                 <div id="point-query-content">
                     <p class="hint-text">
-                        Harita üzerinde herhangi bir noktaya tıklayarak o koordinattaki <b>Güneş (PVOUT)</b>, <b>Rüzgar (100m m/s)</b> ve <b>Hibrit Potansiyel Skorunu (0–100)</b> görüntüleyebilirsiniz.
+                        Haritada herhangi bir noktaya tıklayarak o koordinattaki <b>Global Atlas (250m)</b> potansiyelini ve en yakın <b>ERA5 (0.25°)</b> günlük/aylık zaman serisini inceleyebilirsiniz.
                     </p>
                 </div>
             </div>
 
-            <!-- 3. Seçili Bölge İstatistikleri -->
+            <!-- 4. Seçili Bölge İstatistikleri -->
             <div class="card">
                 <div class="card-header">
                     <div class="card-title">📊 Seçili Alan İstatistikleri</div>
@@ -518,19 +680,30 @@
     </div>
 
     <script>
-        // Muğla Pilot Bölgesi Sınırları
         const MUGLA_BOUNDS = [[36.2, 27.1], [37.6, 29.4]];
         const BBOX_DEFAULT = { min_lon: 27.1, min_lat: 36.2, max_lon: 29.4, max_lat: 37.6 };
 
         let currentMode = 'hybrid';
-        let currentBBox = null; // null ise tüm Muğla sınırları kullanılır
+        let currentSolarWeight = 0.5;
+        let currentMonthIndex = null; // null = Yıllık (Global Atlas), 0..11 = ERA5 Ay
+        let currentPeriodLabel = 'Yıllık (Global Atlas 250m)';
+        let era5MonthLabels = [];
+        let currentBBox = null;
         let suitabilityOverlay = null;
         let optimalMarker = null;
         let queryMarker = null;
         let lastBestLocation = null;
-        let clientRasterCache = null; // GitHub Pages (statik ortam) için tarayıcı içi GeoTIFF önbelleği
+        let lastSuitabilityData = null;
+        let lastPointQuery = null;
 
-        // GitHub Pages gibi Python arka ucu olmayan statik ortamlarda mugla_solar.tif ve mugla_wind.tif dosyalarını doğrudan okur
+        let clientRasterCache = null;
+        let clientEra5Cache = null;
+        let era5ChartInstance = null;
+        let currentEra5View = 'monthly'; // 'monthly' | 'daily'
+        let lastEra5Payload = null;
+        let lastEra5Context = null; // { label, atlasSolar, atlasWind, lat, lon }
+
+        // Statik GitHub Pages modu için GeoTIFF yükleyici
         async function getClientRasters() {
             if (clientRasterCache) return clientRasterCache;
             const [sRes, wRes] = await Promise.all([
@@ -562,6 +735,15 @@
             return clientRasterCache;
         }
 
+        // Statik GitHub Pages modu için ERA5 JSON yükleyici
+        async function getClientEra5() {
+            if (clientEra5Cache) return clientEra5Cache;
+            const res = await fetch('./mugla_era5_timeseries.json');
+            if (!res.ok) return null;
+            clientEra5Cache = await res.json();
+            return clientEra5Cache;
+        }
+
         function sampleColorStops(t) {
             const stops = [
                 { p: 0.00, rgb: [43, 131, 186] },
@@ -584,10 +766,70 @@
             return stops[stops.length - 1].rgb;
         }
 
-        async function computeSuitabilityClientSide(mode, bboxInput) {
+        function bilinearSampleEra5(era5, lat, lon, monthIdx) {
+            const lats = era5.lats; // azalan: 37.75 -> 36.0
+            const lons = era5.lons; // artan: 27.0 -> 29.5
+            const nLat = lats.length, nLon = lons.length;
+
+            let i0 = 0, i1 = 0, ty = 0;
+            if (lat >= lats[0]) { i0 = i1 = 0; }
+            else if (lat <= lats[nLat - 1]) { i0 = i1 = nLat - 1; }
+            else {
+                for (let i = 0; i < nLat - 1; i++) {
+                    if (lat <= lats[i] && lat >= lats[i + 1]) {
+                        i0 = i; i1 = i + 1;
+                        ty = (lats[i] - lat) / (lats[i] - lats[i + 1]);
+                        break;
+                    }
+                }
+            }
+
+            let j0 = 0, j1 = 0, tx = 0;
+            if (lon <= lons[0]) { j0 = j1 = 0; }
+            else if (lon >= lons[nLon - 1]) { j0 = j1 = nLon - 1; }
+            else {
+                for (let j = 0; j < nLon - 1; j++) {
+                    if (lon >= lons[j] && lon <= lons[j + 1]) {
+                        j0 = j; j1 = j + 1;
+                        tx = (lon - lons[j]) / (lons[j + 1] - lons[j]);
+                        break;
+                    }
+                }
+            }
+
+            const c00 = era5.cells[`${i0}_${j0}`];
+            const c01 = era5.cells[`${i0}_${j1}`];
+            const c10 = era5.cells[`${i1}_${j0}`];
+            const c11 = era5.cells[`${i1}_${j1}`];
+
+            const interp = (key) => {
+                const v00 = c00[key][monthIdx], v01 = c01[key][monthIdx];
+                const v10 = c10[key][monthIdx], v11 = c11[key][monthIdx];
+                const top = v00 * (1 - tx) + v01 * tx;
+                const bot = v10 * (1 - tx) + v11 * tx;
+                return top * (1 - ty) + bot * ty;
+            };
+            return { s: interp('monthly_solar'), w: interp('monthly_wind') };
+        }
+
+        async function computeSuitabilityClientSide(mode, bboxInput, wSolar, monthIndex) {
             const rasters = await getClientRasters();
             const { width, height, solar, wind } = rasters;
+            const wWind = 1.0 - wSolar;
             const b = bboxInput || BBOX_DEFAULT;
+
+            let era5 = null;
+            let isMonthly = false;
+            let periodLabel = 'Yıllık (Global Atlas 250m)';
+            let solarUnit = 'kWh/kWp';
+            if (monthIndex !== null && monthIndex !== undefined) {
+                era5 = await getClientEra5();
+                if (era5 && era5.month_labels[monthIndex]) {
+                    isMonthly = true;
+                    periodLabel = `${era5.month_labels[monthIndex]} (ERA5)`;
+                    solarUnit = 'kWh/m²/gün';
+                }
+            }
 
             const cMinLon = Math.max(BBOX_DEFAULT.min_lon, Math.min(b.min_lon, b.max_lon));
             const cMaxLon = Math.min(BBOX_DEFAULT.max_lon, Math.max(b.min_lon, b.max_lon));
@@ -610,23 +852,41 @@
             const subH = rowStop - rowStart;
             if (subW <= 0 || subH <= 0) return { error: "Seçilen alan çok küçük." };
 
+            const subSol = new Float32Array(subW * subH);
+            const subWin = new Float32Array(subW * subH);
+            const validArr = new Uint8Array(subW * subH);
+
             let sMin = Infinity, sMax = -Infinity, sSum = 0;
             let wMin = Infinity, wMax = -Infinity, wSum = 0;
             let validCount = 0;
 
-            for (let r = rowStart; r < rowStop; r++) {
-                for (let c = colStart; c < colStop; c++) {
-                    const idx = r * width + c;
-                    const sv = solar[idx], wv = wind[idx];
-                    if (!Number.isNaN(sv) && !Number.isNaN(wv) && sv > 0 && wv > 0) {
-                        if (sv < sMin) sMin = sv;
-                        if (sv > sMax) sMax = sv;
-                        if (wv < wMin) wMin = wv;
-                        if (wv > wMax) wMax = wv;
-                        sSum += sv;
-                        wSum += wv;
-                        validCount++;
+            for (let r = 0; r < subH; r++) {
+                const gR = rowStart + r;
+                const latCenter = BBOX_DEFAULT.max_lat - (gR + 0.5) * resY;
+                for (let c = 0; c < subW; c++) {
+                    const gC = colStart + c;
+                    const idx = gR * width + gC;
+                    const lIdx = r * subW + c;
+                    const baseS = solar[idx], baseW = wind[idx];
+                    if (Number.isNaN(baseS) || Number.isNaN(baseW) || baseS <= 0 || baseW <= 0) {
+                        continue;
                     }
+                    let sv = baseS, wv = baseW;
+                    if (isMonthly) {
+                        const lonCenter = BBOX_DEFAULT.min_lon + (gC + 0.5) * resX;
+                        const smp = bilinearSampleEra5(era5, latCenter, lonCenter, monthIndex);
+                        sv = smp.s; wv = smp.w;
+                    }
+                    subSol[lIdx] = sv;
+                    subWin[lIdx] = wv;
+                    validArr[lIdx] = 1;
+                    if (sv < sMin) sMin = sv;
+                    if (sv > sMax) sMax = sv;
+                    if (wv < wMin) wMin = wv;
+                    if (wv > wMax) wMax = wv;
+                    sSum += sv;
+                    wSum += wv;
+                    validCount++;
                 }
             }
 
@@ -649,26 +909,22 @@
 
             for (let r = 0; r < subH; r++) {
                 for (let c = 0; c < subW; c++) {
-                    const gR = rowStart + r;
-                    const gC = colStart + c;
-                    const idx = gR * width + gC;
-                    const sv = solar[idx], wv = wind[idx];
-                    const pIdx = (r * subW + c) * 4;
-
-                    if (Number.isNaN(sv) || Number.isNaN(wv) || sv <= 0 || wv <= 0) {
+                    const lIdx = r * subW + c;
+                    const pIdx = lIdx * 4;
+                    if (!validArr[lIdx]) {
                         data[pIdx + 3] = 0;
                         continue;
                     }
-
+                    const sv = subSol[lIdx], wv = subWin[lIdx];
                     const normS = (sv - sMin) / sRange;
                     const normW = (wv - wMin) / wRange;
-                    const hybrid = 0.5 * normS + 0.5 * normW;
+                    const hybrid = wSolar * normS + wWind * normW;
                     const active = mode === 'solar' ? normS : (mode === 'wind' ? normW : hybrid);
 
                     if (active > bestScore) {
                         bestScore = active;
-                        bestR = gR;
-                        bestC = gC;
+                        bestR = rowStart + r;
+                        bestC = colStart + c;
                         bestNormS = normS;
                         bestNormW = normW;
                         bestHybrid = hybrid;
@@ -695,6 +951,11 @@
 
             return {
                 mode,
+                is_monthly: isMonthly,
+                period_label: periodLabel,
+                solar_unit: solarUnit,
+                solar_weight: Number(wSolar.toFixed(2)),
+                wind_weight: Number(wWind.toFixed(2)),
                 image_data_url: canvas.toDataURL('image/png'),
                 overlay_bounds: [[south, west], [north, east]],
                 best_location: {
@@ -720,9 +981,10 @@
             };
         }
 
-        async function queryPointClientSide(lat, lon) {
+        async function queryPointClientSide(lat, lon, wSolar) {
             const rasters = await getClientRasters();
             const { width, height, solar, wind, sMin, sMax, wMin, wMax } = rasters;
+            const wWind = 1.0 - wSolar;
             if (lon < BBOX_DEFAULT.min_lon || lon > BBOX_DEFAULT.max_lon || lat < BBOX_DEFAULT.min_lat || lat > BBOX_DEFAULT.max_lat) {
                 return { valid: false, message: "Seçilen nokta Muğla pilot bölgesi sınırları dışındadır.", lat, lon };
             }
@@ -740,7 +1002,7 @@
             }
             const normS = Math.max(0, Math.min(1, (sv - sMin) / Math.max(sMax - sMin, 1e-6)));
             const normW = Math.max(0, Math.min(1, (wv - wMin) / Math.max(wMax - wMin, 1e-6)));
-            const hybrid = (0.5 * normS + 0.5 * normW) * 100;
+            const hybrid = (wSolar * normS + wWind * normW) * 100;
             return {
                 valid: true,
                 lat: Number(lat.toFixed(5)),
@@ -749,8 +1011,173 @@
                 wind_ms: Number(wv.toFixed(2)),
                 norm_solar_pct: Number((normS * 100).toFixed(1)),
                 norm_wind_pct: Number((normW * 100).toFixed(1)),
+                solar_weight: Number(wSolar.toFixed(2)),
+                wind_weight: Number(wWind.toFixed(2)),
                 hybrid_score: Number(hybrid.toFixed(1))
             };
+        }
+
+        async function fetchEra5ForPoint(lat, lon) {
+            try {
+                const res = await fetch(`/api/era5_timeseries?lat=${lat}&lon=${lon}`);
+                if (res.ok) return await res.json();
+            } catch (_err) {
+                // Statik moda düş
+            }
+            const full = await getClientEra5();
+            if (!full) return null;
+            let bestI = 0, minLatDiff = Infinity;
+            full.lats.forEach((v, idx) => {
+                const d = Math.abs(v - lat);
+                if (d < minLatDiff) { minLatDiff = d; bestI = idx; }
+            });
+            let bestJ = 0, minLonDiff = Infinity;
+            full.lons.forEach((v, idx) => {
+                const d = Math.abs(v - lon);
+                if (d < minLonDiff) { minLonDiff = d; bestJ = idx; }
+            });
+            return {
+                available: true,
+                metadata: full.metadata,
+                daily_dates: full.daily_dates,
+                month_labels: full.month_labels,
+                cell: full.cells[`${bestI}_${bestJ}`]
+            };
+        }
+
+        function setEra5View(view) {
+            currentEra5View = view;
+            document.getElementById('tab-monthly').className = 'chart-tab' + (view === 'monthly' ? ' active' : '');
+            document.getElementById('tab-daily').className = 'chart-tab' + (view === 'daily' ? ' active' : '');
+            if (lastEra5Payload) {
+                renderEra5Chart(lastEra5Payload, lastEra5Context);
+            }
+        }
+
+        function describeCorrelation(r) {
+            if (r <= -0.3) return { text: 'Güçlü Tamamlayıcılık', color: '#34d399' };
+            if (r < 0) return { text: 'Olumlu Tamamlayıcılık', color: '#6ee7b7' };
+            if (r < 0.25) return { text: 'Dengeli / Bağımsız', color: '#fde047' };
+            return { text: 'Eş Zamanlı Artış', color: '#fb923c' };
+        }
+
+        function renderEra5Chart(payload, ctxInfo) {
+            const cell = payload.cell;
+            const meta = payload.metadata;
+            const isDaily = currentEra5View === 'daily';
+
+            const labels = isDaily ? payload.daily_dates : payload.month_labels;
+            const solarSeries = isDaily ? cell.daily_solar : cell.monthly_solar;
+            const windSeries = isDaily ? cell.daily_wind : cell.monthly_wind;
+
+            document.getElementById('era5-subtitle').innerHTML =
+                `<b>${ctxInfo.label}</b> → En yakın ERA5 hücresi: <b>${cell.lat.toFixed(2)}°K, ${cell.lon.toFixed(2)}°D</b> ` +
+                `<span style="color:#64748b;">(${meta.start_date} – ${meta.end_date}, ${meta.num_days} gün)</span>`;
+
+            const canvas = document.getElementById('era5Chart');
+            const ctx = canvas.getContext('2d');
+
+            if (era5ChartInstance) {
+                era5ChartInstance.destroy();
+            }
+
+            era5ChartInstance = new Chart(ctx, {
+                type: isDaily ? 'line' : 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            type: isDaily ? 'line' : 'bar',
+                            label: 'Güneş (kWh/m²/gün)',
+                            data: solarSeries,
+                            borderColor: '#f59e0b',
+                            backgroundColor: isDaily ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.55)',
+                            borderWidth: isDaily ? 1.6 : 1,
+                            pointRadius: isDaily ? 0 : 2,
+                            fill: isDaily,
+                            yAxisID: 'ySolar',
+                            borderRadius: isDaily ? 0 : 4
+                        },
+                        {
+                            type: 'line',
+                            label: 'Rüzgar 100m (m/s)',
+                            data: windSeries,
+                            borderColor: '#38bdf8',
+                            backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                            borderWidth: 2,
+                            pointRadius: isDaily ? 0 : 3,
+                            tension: 0.25,
+                            yAxisID: 'yWind'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: {
+                            labels: { color: '#cbd5e1', font: { size: 10.5 }, boxWidth: 12 }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#94a3b8', font: { size: 9.5 }, maxTicksLimit: isDaily ? 6 : 12 },
+                            grid: { color: 'rgba(51, 65, 85, 0.35)' }
+                        },
+                        ySolar: {
+                            type: 'linear',
+                            position: 'left',
+                            title: { display: true, text: 'kWh/m²/gün', color: '#fbbf24', font: { size: 10 } },
+                            ticks: { color: '#fbbf24', font: { size: 9.5 } },
+                            grid: { color: 'rgba(51, 65, 85, 0.35)' }
+                        },
+                        yWind: {
+                            type: 'linear',
+                            position: 'right',
+                            title: { display: true, text: 'm/s', color: '#38bdf8', font: { size: 10 } },
+                            ticks: { color: '#38bdf8', font: { size: 9.5 } },
+                            grid: { drawOnChartArea: false }
+                        }
+                    }
+                }
+            });
+
+            const s = cell.summary;
+            const corrInfo = describeCorrelation(s.corr_daily);
+            const atlasWindTxt = ctxInfo.atlasWind != null ? `${ctxInfo.atlasWind} m/s` : `${meta.validation.global_atlas_wind_mean_ms} m/s`;
+            const atlasSolarTxt = ctxInfo.atlasSolar != null ? `${ctxInfo.atlasSolar} kWh/kWp` : `${meta.validation.global_atlas_solar_pvout_mean} kWh/kWp`;
+
+            document.getElementById('era5-metrics-area').innerHTML = `
+                <div class="metric-grid">
+                    <div class="metric-box">
+                        <div class="metric-label">ERA5 Dönem Ort. (28km)</div>
+                        <div class="metric-value" style="font-size:13px; color:#fbbf24;">${s.solar_daily_mean_kwh_m2} kWh/m²/g</div>
+                        <div class="metric-sub" style="color:#38bdf8;">Rüzgar: ${s.wind_mean_ms} m/s (Maks: ${s.wind_max_daily_ms})</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-label">Tamamlayıcılık (Pearson r)</div>
+                        <div class="metric-value" style="font-size:13.5px; color:${corrInfo.color};">r = ${s.corr_daily}</div>
+                        <div class="metric-sub">${corrInfo.text}</div>
+                    </div>
+                </div>
+                <div class="validation-strip">
+                    <b>🔍 Doğrulama (ERA5 vs. Global Atlas):</b><br/>
+                    • <b>Rüzgar (100m):</b> ERA5 <b>${s.wind_mean_ms} m/s</b> ↔ Global Atlas <b>${atlasWindTxt}</b><br/>
+                    • <b>Güneş (PVOUT):</b> ERA5 Tahm. <b>${s.solar_est_pvout_kwh_kwp} kWh/kWp</b> ↔ Global Atlas <b>${atlasSolarTxt}</b>
+                </div>
+            `;
+        }
+
+        async function loadEra5ForLocation(lat, lon, label, atlasSolar, atlasWind) {
+            const payload = await fetchEra5ForPoint(lat, lon);
+            if (!payload || !payload.available) {
+                document.getElementById('era5-subtitle').textContent = 'ERA5 zaman serisi bulunamadı.';
+                return;
+            }
+            lastEra5Payload = payload;
+            lastEra5Context = { label, atlasSolar, atlasWind, lat, lon };
+            renderEra5Chart(payload, lastEra5Context);
         }
 
         // Harita Başlatma
@@ -777,8 +1204,7 @@
             "Uydu Görüntüsü (Esri)": esriSat
         }, null, { position: 'topright' }).addTo(map);
 
-        // Muğla Pilot Bölgesi Çerçevesi
-        const muglaBoundaryRect = L.rectangle(MUGLA_BOUNDS, {
+        L.rectangle(MUGLA_BOUNDS, {
             color: '#94a3b8',
             weight: 1.5,
             dashArray: '6, 6',
@@ -788,7 +1214,6 @@
 
         map.fitBounds(MUGLA_BOUNDS, { padding: [20, 20] });
 
-        // Leaflet.draw Katmanı ve Kontrolleri
         const drawnItems = new L.FeatureGroup();
         map.addLayer(drawnItems);
 
@@ -801,18 +1226,10 @@
                 circlemarker: false,
                 marker: false,
                 rectangle: {
-                    shapeOptions: {
-                        color: '#38bdf8',
-                        weight: 2,
-                        fillOpacity: 0.08
-                    }
+                    shapeOptions: { color: '#38bdf8', weight: 2, fillOpacity: 0.08 }
                 }
             },
-            edit: {
-                featureGroup: drawnItems,
-                edit: false,
-                remove: true
-            }
+            edit: { featureGroup: drawnItems, edit: false, remove: true }
         });
         map.addControl(drawControl);
 
@@ -823,17 +1240,14 @@
             document.getElementById('btn-draw-box').classList.add('draw-active');
         }
 
-        map.on(L.Draw.Event.DRAWSTOP, function () {
+        map.on(L.Draw.Event.DRAWSTOP, () => {
             document.getElementById('btn-draw-box').classList.remove('draw-active');
         });
 
-        // Dikdörtgen Alan Seçildiğinde
         map.on(L.Draw.Event.CREATED, function (event) {
             drawnItems.clearLayers();
-            const layer = event.layer;
-            drawnItems.addLayer(layer);
-
-            const b = layer.getBounds();
+            drawnItems.addLayer(event.layer);
+            const b = event.layer.getBounds();
             currentBBox = {
                 min_lon: b.getWest(),
                 min_lat: b.getSouth(),
@@ -850,20 +1264,82 @@
             runSuitabilityAnalysis();
         });
 
-        // Mod Değiştirme ("Solar Mode", "Wind Mode", "Hybrid Mode")
+        function previewWeightChange(pctVal) {
+            const sPct = parseInt(pctVal, 10);
+            const wPct = 100 - sPct;
+            document.getElementById('lbl-w-solar').textContent = `☀️ ${sPct}%`;
+            document.getElementById('lbl-w-wind').textContent = `💨 ${wPct}%`;
+        }
+
+        function applyWeightChange(pctVal) {
+            currentSolarWeight = parseInt(pctVal, 10) / 100.0;
+            previewWeightChange(pctVal);
+            if (currentMode !== 'hybrid') {
+                setMode('hybrid');
+            } else {
+                updateLegendTitle();
+                runSuitabilityAnalysis();
+            }
+        }
+
+        async function populatePeriodDropdown() {
+            let months = [];
+            try {
+                const res = await fetch('/api/metadata');
+                if (res.ok) {
+                    const meta = await res.json();
+                    months = meta.era5_months || [];
+                }
+            } catch (_err) {
+                const full = await getClientEra5();
+                if (full) months = full.month_labels || [];
+            }
+            if (!months.length) {
+                const full = await getClientEra5();
+                if (full) months = full.month_labels || [];
+            }
+            era5MonthLabels = months;
+            const sel = document.getElementById('period-select');
+            sel.innerHTML = '<option value="annual">📅 Yıllık (Global Atlas 250m)</option>';
+            months.forEach((lbl, idx) => {
+                const opt = document.createElement('option');
+                opt.value = String(idx);
+                opt.textContent = `📅 ${lbl} (ERA5)`;
+                sel.appendChild(opt);
+            });
+        }
+
+        function setPeriod(val) {
+            if (val === 'annual') {
+                currentMonthIndex = null;
+                currentPeriodLabel = 'Yıllık (Global Atlas 250m)';
+            } else {
+                currentMonthIndex = parseInt(val, 10);
+                currentPeriodLabel = `${era5MonthLabels[currentMonthIndex]} (ERA5)`;
+            }
+            updateLegendTitle();
+            runSuitabilityAnalysis();
+        }
+
+        function updateLegendTitle() {
+            const sPct = Math.round(currentSolarWeight * 100);
+            const wPct = 100 - sPct;
+            const tag = currentMonthIndex !== null ? ` • ${era5MonthLabels[currentMonthIndex]}` : '';
+            const titles = {
+                solar: `Uygunluk Skoru (Solar${tag})`,
+                wind: `Uygunluk Skoru (Wind${tag})`,
+                hybrid: `Uygunluk Skoru (Hybrid %${sPct}/%${wPct}${tag})`
+            };
+            document.getElementById('legend-mode-title').textContent = titles[currentMode];
+        }
+
         function setMode(mode) {
             currentMode = mode;
             document.getElementById('btn-solar').className = 'mode-btn' + (mode === 'solar' ? ' active-solar' : '');
             document.getElementById('btn-wind').className = 'mode-btn' + (mode === 'wind' ? ' active-wind' : '');
             document.getElementById('btn-hybrid').className = 'mode-btn' + (mode === 'hybrid' ? ' active-hybrid' : '');
-
             document.getElementById('active-mode-badge').textContent = mode.toUpperCase();
-            const titles = {
-                solar: 'Uygunluk Skoru (Solar Mode: 0–1)',
-                wind: 'Uygunluk Skoru (Wind Mode: 0–1)',
-                hybrid: 'Uygunluk Skoru (Hybrid Mode: 0–1)'
-            };
-            document.getElementById('legend-mode-title').textContent = titles[mode];
+            updateLegendTitle();
             runSuitabilityAnalysis();
         }
 
@@ -881,7 +1357,20 @@
             }
         }
 
-        // Arka Planda Min-Max Normalizasyon ve Uygunluk Haritası Üretimi
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const btn = document.getElementById('sidebar-toggle');
+            const isCollapsed = sidebar.classList.toggle('collapsed');
+            btn.classList.toggle('collapsed', isCollapsed);
+            btn.textContent = isCollapsed ? '❮ Veri Paneli' : '❯';
+            setTimeout(() => {
+                map.invalidateSize();
+                if (!isCollapsed && era5ChartInstance) {
+                    era5ChartInstance.resize();
+                }
+            }, 270);
+        }
+
         async function runSuitabilityAnalysis() {
             const banner = document.getElementById('loading-banner');
             banner.style.display = 'block';
@@ -894,18 +1383,18 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             mode: currentMode,
-                            bbox: currentBBox
+                            bbox: currentBBox,
+                            solar_weight: currentSolarWeight,
+                            month_index: currentMonthIndex
                         })
                     });
-                    if (response.ok) {
-                        data = await response.json();
-                    } else if (response.status === 400) {
+                    if (response.ok || response.status === 400) {
                         data = await response.json();
                     } else {
-                        data = await computeSuitabilityClientSide(currentMode, currentBBox);
+                        data = await computeSuitabilityClientSide(currentMode, currentBBox, currentSolarWeight, currentMonthIndex);
                     }
                 } catch (_err) {
-                    data = await computeSuitabilityClientSide(currentMode, currentBBox);
+                    data = await computeSuitabilityClientSide(currentMode, currentBBox, currentSolarWeight, currentMonthIndex);
                 }
 
                 if (data.error) {
@@ -913,23 +1402,18 @@
                     return;
                 }
 
-                // 1. Isı Haritası Katmanını (ImageOverlay) Güncelle
                 const opacity = parseFloat(document.getElementById('opacity-slider').value);
-                if (suitabilityOverlay) {
-                    map.removeLayer(suitabilityOverlay);
-                }
+                if (suitabilityOverlay) map.removeLayer(suitabilityOverlay);
                 suitabilityOverlay = L.imageOverlay(data.image_data_url, data.overlay_bounds, {
                     opacity: opacity,
                     interactive: false
                 }).addTo(map);
 
-                // 2. En Uygun Kurulum Noktası (Best Optimal Location) İşaretçisini Güncelle
                 const best = data.best_location;
                 lastBestLocation = best;
+                lastSuitabilityData = data;
 
-                if (optimalMarker) {
-                    map.removeLayer(optimalMarker);
-                }
+                if (optimalMarker) map.removeLayer(optimalMarker);
 
                 const starIcon = L.divIcon({
                     className: '',
@@ -939,31 +1423,39 @@
                     popupAnchor: [0, -18]
                 });
 
+                const periodLbl = data.period_label || currentPeriodLabel;
+                const solarUnit = data.solar_unit || 'kWh/kWp';
+                const solarTitle = data.is_monthly ? 'Güneş (ERA5 GHI)' : 'Güneş (PVOUT)';
+
                 optimalMarker = L.marker([best.lat, best.lon], { icon: starIcon, zIndexOffset: 1000 }).addTo(map);
                 optimalMarker.bindPopup(`
                     <div>
-                        <div class="popup-title">⭐ En Uygun Kurulum Noktası (${currentMode.toUpperCase()})</div>
+                        <div class="popup-title">⭐ En Uygun Nokta • ${periodLbl}</div>
                         <div class="popup-row"><span>Koordinat:</span><b>${best.lat.toFixed(4)}°K, ${best.lon.toFixed(4)}°D</b></div>
-                        <div class="popup-row"><span>Güneş (PVOUT):</span><b style="color:#fbbf24">${best.solar_kwh_kwp} kWh/kWp</b></div>
+                        <div class="popup-row"><span>${solarTitle}:</span><b style="color:#fbbf24">${best.solar_kwh_kwp} ${solarUnit}</b></div>
                         <div class="popup-row"><span>Rüzgar (100m):</span><b style="color:#38bdf8">${best.wind_ms} m/s</b></div>
                         <div class="popup-row"><span>Seçili Mod Skoru:</span><b style="color:#34d399">${best.active_mode_score_0_100} / 100</b></div>
                         <div class="popup-row"><span>Hibrit Skor (0-1):</span><b>${best.hybrid_score_0_1}</b></div>
                     </div>
                 `);
 
-                // 3. Yan Panel - En Uygun Nokta Kartını Güncelle
+                const wS = data.solar_weight ?? currentSolarWeight;
+                const wW = data.wind_weight ?? Number((1 - wS).toFixed(2));
+                document.getElementById('active-mode-badge').textContent =
+                    data.is_monthly ? `${currentMode.toUpperCase()} • ${era5MonthLabels[currentMonthIndex]}` : currentMode.toUpperCase();
+
                 document.getElementById('best-location-content').innerHTML = `
                     <div class="metric-grid">
                         <div class="metric-box full">
-                            <div class="metric-label">Optimal Koordinat (EPSG:4326)</div>
-                            <div class="metric-value" style="font-size:14.5px; color:#fca5a5;">
+                            <div class="metric-label">Optimal Koordinat • ${periodLbl}</div>
+                            <div class="metric-value" style="font-size:14px; color:#fca5a5;">
                                 ${best.lat.toFixed(5)}° K, ${best.lon.toFixed(5)}° D
                             </div>
                         </div>
                         <div class="metric-box">
-                            <div class="metric-label">Güneş (PVOUT)</div>
+                            <div class="metric-label">${solarTitle}</div>
                             <div class="metric-value" style="color:#fbbf24;">${best.solar_kwh_kwp}</div>
-                            <div class="metric-sub">kWh/kWp (Norm: ${best.norm_solar})</div>
+                            <div class="metric-sub">${solarUnit} (Norm: ${best.norm_solar})</div>
                         </div>
                         <div class="metric-box">
                             <div class="metric-label">Rüzgar Hızı (100m)</div>
@@ -971,7 +1463,7 @@
                             <div class="metric-sub">m/s (Norm: ${best.norm_wind})</div>
                         </div>
                         <div class="metric-box full">
-                            <div class="metric-label">Hibrit Skor (0.5×Norm_Solar + 0.5×Norm_Wind)</div>
+                            <div class="metric-label">Hibrit Skor (${wS.toFixed(2)}×Güneş + ${wW.toFixed(2)}×Rüzgar)</div>
                             <div class="metric-value" style="color:#34d399;">
                                 ${best.hybrid_score_0_1} <span style="font-size:12px; color:#94a3b8;">(${best.hybrid_score_0_100} / 100)</span>
                             </div>
@@ -981,30 +1473,38 @@
                         </div>
                     </div>
                     <button class="best-loc-btn" onclick="focusBestLocation()">
-                        🎯 En Uygun Kurulum Noktasına Odaklan
+                        🎯 En Uygun Kurulum Noktasına Odaklan & ERA5 Grafiğini Gör
                     </button>
                 `;
 
-                // 4. Yan Panel - Bölge İstatistiklerini Güncelle
                 const st = data.region_stats;
                 document.getElementById('region-stats-content').innerHTML = `
                     <div class="metric-grid">
                         <div class="metric-box">
                             <div class="metric-label">Güneş Min / Max</div>
-                            <div class="metric-value" style="font-size:13.5px; color:#fbbf24;">${st.solar_min} – ${st.solar_max}</div>
-                            <div class="metric-sub">Ort: ${st.solar_mean} kWh/kWp</div>
+                            <div class="metric-value" style="font-size:13px; color:#fbbf24;">${st.solar_min} – ${st.solar_max}</div>
+                            <div class="metric-sub">Ort: ${st.solar_mean} ${solarUnit}</div>
                         </div>
                         <div class="metric-box">
                             <div class="metric-label">Rüzgar Min / Max</div>
-                            <div class="metric-value" style="font-size:13.5px; color:#38bdf8;">${st.wind_min} – ${st.wind_max}</div>
+                            <div class="metric-value" style="font-size:13px; color:#38bdf8;">${st.wind_min} – ${st.wind_max}</div>
                             <div class="metric-sub">Ort: ${st.wind_mean} m/s</div>
                         </div>
                         <div class="metric-box full">
-                            <div class="metric-label">Geçerli Kara Pikseli Sayısı (Deniz Hariç)</div>
-                            <div class="metric-value" style="font-size:14px;">${st.valid_pixels.toLocaleString('tr-TR')} piksel</div>
+                            <div class="metric-label">Geçerli Kara Pikseli Sayısı (${periodLbl})</div>
+                            <div class="metric-value" style="font-size:13.5px;">${st.valid_pixels.toLocaleString('tr-TR')} piksel</div>
                         </div>
                     </div>
                 `;
+
+                // ERA5 grafiğini de En Uygun Nokta için otomatik güncelle
+                loadEra5ForLocation(
+                    best.lat,
+                    best.lon,
+                    `⭐ Optimal (${periodLbl})`,
+                    data.is_monthly ? null : best.solar_kwh_kwp,
+                    data.is_monthly ? null : best.wind_ms
+                );
             } catch (err) {
                 console.error(err);
             } finally {
@@ -1015,12 +1515,16 @@
         function focusBestLocation() {
             if (!lastBestLocation) return;
             map.setView([lastBestLocation.lat, lastBestLocation.lon], 12, { animate: true });
-            if (optimalMarker) {
-                optimalMarker.openPopup();
-            }
+            if (optimalMarker) optimalMarker.openPopup();
+            loadEra5ForLocation(
+                lastBestLocation.lat,
+                lastBestLocation.lon,
+                '⭐ Optimal Nokta',
+                lastBestLocation.solar_kwh_kwp,
+                lastBestLocation.wind_ms
+            );
         }
 
-        // Haritada Nokta Sorgulama (Tıklama Olayı)
         map.on('click', async function (e) {
             const lat = e.latlng.lat;
             const lon = e.latlng.lng;
@@ -1028,19 +1532,17 @@
             try {
                 let data = null;
                 try {
-                    const res = await fetch(`/api/query_point?lat=${lat}&lon=${lon}`);
+                    const res = await fetch(`/api/query_point?lat=${lat}&lon=${lon}&solar_weight=${currentSolarWeight}`);
                     if (res.ok) {
                         data = await res.json();
                     } else {
-                        data = await queryPointClientSide(lat, lon);
+                        data = await queryPointClientSide(lat, lon, currentSolarWeight);
                     }
                 } catch (_err) {
-                    data = await queryPointClientSide(lat, lon);
+                    data = await queryPointClientSide(lat, lon, currentSolarWeight);
                 }
 
-                if (queryMarker) {
-                    map.removeLayer(queryMarker);
-                }
+                if (queryMarker) map.removeLayer(queryMarker);
 
                 if (!data.valid) {
                     L.popup()
@@ -1085,7 +1587,7 @@
                     <div class="metric-grid">
                         <div class="metric-box full">
                             <div class="metric-label">Seçilen Koordinat</div>
-                            <div class="metric-value" style="font-size:14px;">${data.lat.toFixed(5)}° K, ${data.lon.toFixed(5)}° D</div>
+                            <div class="metric-value" style="font-size:13.5px;">${data.lat.toFixed(5)}° K, ${data.lon.toFixed(5)}° D</div>
                         </div>
                         <div class="metric-box">
                             <div class="metric-label">Güneş (PVOUT)</div>
@@ -1104,7 +1606,7 @@
                             </div>
                         </div>
                         <div class="metric-box full">
-                            <div class="metric-label">Hibrit Potansiyel Skoru (0 – 100)</div>
+                            <div class="metric-label">Ağırlıklı Hibrit Potansiyel Skoru (0 – 100)</div>
                             <div class="metric-value" style="color:#34d399;">${data.hybrid_score} / 100</div>
                             <div class="progress-bar">
                                 <div class="progress-fill" style="width:${data.hybrid_score}%; background:#10b981;"></div>
@@ -1112,13 +1614,315 @@
                         </div>
                     </div>
                 `;
+
+                lastPointQuery = data;
+                // Tıklanan nokta için ERA5 grafiğini ve doğrulamasını güncelle
+                loadEra5ForLocation(lat, lon, '📍 Seçilen Nokta', data.solar_kwh_kwp, data.wind_ms);
             } catch (err) {
                 console.error(err);
             }
         });
 
-        // Sayfa Açılışında Muğla Hibrit Uygunluk Haritasını Yükle
-        window.addEventListener('DOMContentLoaded', () => {
+        // =========================================================================
+        // FİZİBİLİTE RAPORU HESAPLAMA VE DIŞA AKTARMA (CSV & TEK SAYFA PDF)
+        // =========================================================================
+        function computeRegionAreaStats() {
+            const st = lastSuitabilityData ? lastSuitabilityData.region_stats : null;
+            const validPixels = st ? st.valid_pixels : 0;
+            const b = currentBBox || BBOX_DEFAULT;
+            const midLatRad = (((b.min_lat + b.max_lat) / 2.0) * Math.PI) / 180.0;
+
+            // 0.0025° x 0.0025° piksel alanı (m²)
+            const pxHeightM = 0.0025 * 111320.0;
+            const pxWidthM = 0.0025 * 111320.0 * Math.cos(midLatRad);
+            const pxAreaM2 = pxHeightM * pxWidthM;
+            const landAreaM2 = validPixels * pxAreaM2;
+            const landAreaHa = landAreaM2 / 10000.0;
+            const landAreaKm2 = landAreaM2 / 1000000.0;
+
+            // Dikdörtgen (Bounding Box) toplam alanı
+            const bboxHeightM = Math.abs(b.max_lat - b.min_lat) * 111320.0;
+            const bboxWidthM = Math.abs(b.max_lon - b.min_lon) * 111320.0 * Math.cos(midLatRad);
+            const bboxAreaM2 = bboxHeightM * bboxWidthM;
+
+            return {
+                scopeName: currentBBox ? 'Seçili Dikdörtgen Alan (BBox)' : 'Tüm Muğla Pilot Bölgesi',
+                bbox: b,
+                validPixels,
+                landAreaM2,
+                landAreaHa,
+                landAreaKm2,
+                bboxAreaM2
+            };
+        }
+
+        function getActiveReportContext() {
+            const area = computeRegionAreaStats();
+            const targetPoint = (lastPointQuery && lastPointQuery.valid)
+                ? {
+                    type: 'Haritada Seçilen Nokta',
+                    lat: lastPointQuery.lat,
+                    lon: lastPointQuery.lon,
+                    solar: lastPointQuery.solar_kwh_kwp,
+                    wind: lastPointQuery.wind_ms,
+                    score: lastPointQuery.hybrid_score,
+                    solarUnit: 'kWh/kWp'
+                }
+                : {
+                    type: 'En Uygun Kurulum Noktası (Optimal)',
+                    lat: lastBestLocation ? lastBestLocation.lat : 36.9,
+                    lon: lastBestLocation ? lastBestLocation.lon : 28.25,
+                    solar: lastBestLocation ? lastBestLocation.solar_kwh_kwp : 0,
+                    wind: lastBestLocation ? lastBestLocation.wind_ms : 0,
+                    score: lastBestLocation ? lastBestLocation.hybrid_score_0_100 : 0,
+                    solarUnit: lastSuitabilityData ? (lastSuitabilityData.solar_unit || 'kWh/kWp') : 'kWh/kWp'
+                };
+
+            const era5Cell = lastEra5Payload ? lastEra5Payload.cell : null;
+            const era5Meta = lastEra5Payload ? lastEra5Payload.metadata : null;
+
+            // 1 MW Güneş + 1 MW Rüzgar örnek hibrit fizibilite tahmini
+            const annualSolarMWhPerMW = era5Cell
+                ? era5Cell.summary.solar_est_pvout_kwh_kwp
+                : (targetPoint.solarUnit === 'kWh/kWp' ? targetPoint.solar : targetPoint.solar * 365 * 0.78);
+
+            // Rüzgar için basitleştirilmiş kapasite faktörü tahmini (3 m/s cut-in, 12 m/s rated)
+            const wSpeed = era5Cell ? era5Cell.summary.wind_mean_ms : targetPoint.wind;
+            const windCF = wSpeed < 3.0 ? 0.05 : Math.min(0.52, Math.max(0.10, ((wSpeed - 2.2) / 10.5) * 0.50));
+            const annualWindMWhPerMW = Math.round(windCF * 8760);
+            const totalHybridMWh = Math.round(annualSolarMWhPerMW + annualWindMWhPerMW);
+            const co2SavedTons = Math.round(totalHybridMWh * 0.44); // Türkiye şebeke emisyon faktörü ~0.44 tCO2/MWh
+            const householdsPowered = Math.round(totalHybridMWh / 3.5); // Ortalama hane ~3.5 MWh/yıl
+
+            return {
+                area,
+                targetPoint,
+                era5Cell,
+                era5Meta,
+                feasibility: {
+                    annualSolarMWhPerMW: Math.round(annualSolarMWhPerMW),
+                    annualWindMWhPerMW,
+                    windCFPct: (windCF * 100).toFixed(1),
+                    totalHybridMWh,
+                    co2SavedTons,
+                    householdsPowered
+                }
+            };
+        }
+
+        function downloadCsvReport() {
+            if (!lastSuitabilityData) {
+                alert('Rapor için önce harita analizinin tamamlanmasını bekleyin.');
+                return;
+            }
+            const ctx = getActiveReportContext();
+            const rows = [];
+            const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+            rows.push(['MUĞLA HİBRİT YENİLENEBİLİR ENERJİ CBS & ERA5 FİZİBİLİTE RAPORU', '']);
+            rows.push(['Rapor Tarihi', new Date().toLocaleString('tr-TR')]);
+            rows.push(['Analiz Kapsamı', ctx.area.scopeName]);
+            rows.push(['Seçili Dönem', lastSuitabilityData.period_label || currentPeriodLabel]);
+            rows.push(['Analiz Modu', currentMode.toUpperCase()]);
+            rows.push(['Güneş / Rüzgar Ağırlığı', `%${Math.round(currentSolarWeight * 100)} / %${Math.round((1 - currentSolarWeight) * 100)}`]);
+            rows.push(['Geçerli Kara Alanı (m²)', Math.round(ctx.area.landAreaM2)]);
+            rows.push(['Geçerli Kara Alanı (Hektar)', ctx.area.landAreaHa.toFixed(2)]);
+            rows.push(['Geçerli Kara Alanı (km²)', ctx.area.landAreaKm2.toFixed(2)]);
+            rows.push(['', '']);
+            rows.push(['HEDEF NOKTA BİLGİLERİ', ctx.targetPoint.type]);
+            rows.push(['Enlem / Boylam (EPSG:4326)', `${ctx.targetPoint.lat}, ${ctx.targetPoint.lon}`]);
+            rows.push([`Güneş Potansiyeli (${ctx.targetPoint.solarUnit})`, ctx.targetPoint.solar]);
+            rows.push(['Rüzgar Hızı 100m (m/s)', ctx.targetPoint.wind]);
+            rows.push(['Hibrit Uygunluk Skoru (0-100)', ctx.targetPoint.score]);
+            rows.push(['Örnek 1 MW GES Tahmini Üretim (MWh/yıl)', ctx.feasibility.annualSolarMWhPerMW]);
+            rows.push(['Örnek 1 MW RES Tahmini Üretim (MWh/yıl)', ctx.feasibility.annualWindMWhPerMW]);
+            rows.push(['Toplam 2 MW Hibrit Üretim (MWh/yıl)', ctx.feasibility.totalHybridMWh]);
+            rows.push(['Tahmini CO2 Tasarrufu (ton/yıl)', ctx.feasibility.co2SavedTons]);
+
+            if (ctx.era5Cell && lastEra5Payload) {
+                rows.push(['', '']);
+                rows.push(['ERA5 AYLIK ÖZET TABLOSU', 'Güneş Işınımı (kWh/m²/gün)', 'Rüzgar Hızı 100m (m/s)']);
+                lastEra5Payload.month_labels.forEach((m, idx) => {
+                    rows.push([m, ctx.era5Cell.monthly_solar[idx], ctx.era5Cell.monthly_wind[idx]]);
+                });
+                rows.push(['', '']);
+                rows.push(['ERA5 GÜNLÜK ZAMAN SERİSİ (365 GÜN)', 'Güneş (kWh/m²/gün)', 'Rüzgar 100m (m/s)']);
+                lastEra5Payload.daily_dates.forEach((d, idx) => {
+                    rows.push([d, ctx.era5Cell.daily_solar[idx], ctx.era5Cell.daily_wind[idx]]);
+                });
+            }
+
+            const csvText = '\uFEFF' + rows.map(r => r.map(esc).join(';')).join('\r\n');
+            const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const dateTag = new Date().toISOString().slice(0, 10);
+            a.href = url;
+            a.download = `Mugla_Hibrit_Fizibilite_${dateTag}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        async function downloadPdfReport() {
+            if (!lastSuitabilityData) {
+                alert('Rapor için önce harita analizinin tamamlanmasını bekleyin.');
+                return;
+            }
+            if (typeof html2pdf === 'undefined') {
+                alert('PDF kütüphanesi henüz yüklenmedi, lütfen birkaç saniye sonra tekrar deneyin.');
+                return;
+            }
+
+            const btn = document.getElementById('btn-export-pdf');
+            const origText = btn.textContent;
+            btn.textContent = '⏳ Hazırlanıyor...';
+            btn.disabled = true;
+
+            try {
+                const ctx = getActiveReportContext();
+                const st = lastSuitabilityData.region_stats;
+                const sPct = Math.round(currentSolarWeight * 100);
+                const wPct = 100 - sPct;
+                const periodLbl = lastSuitabilityData.period_label || currentPeriodLabel;
+                const chartImg = era5ChartInstance ? era5ChartInstance.toBase64Image('image/png', 1.0) : null;
+                const s = ctx.era5Cell ? ctx.era5Cell.summary : null;
+                const corrInfo = s ? describeCorrelation(s.corr_daily) : { text: '-', color: '#334155' };
+
+                let monthlyColsHtml = '';
+                if (ctx.era5Cell && lastEra5Payload) {
+                    const labels = lastEra5Payload.month_labels;
+                    const ms = ctx.era5Cell.monthly_solar;
+                    const mw = ctx.era5Cell.monthly_wind;
+                    const thCells = labels.map(l => `<th style="padding:3px 4px; border:1px solid #cbd5e1; background:#f1f5f9; font-size:9px;">${l.split(' ')[0]}</th>`).join('');
+                    const solCells = ms.map(v => `<td style="padding:3px 4px; border:1px solid #cbd5e1; text-align:center; font-size:9px;">${v}</td>`).join('');
+                    const winCells = mw.map(v => `<td style="padding:3px 4px; border:1px solid #cbd5e1; text-align:center; font-size:9px;">${v}</td>`).join('');
+                    monthlyColsHtml = `
+                        <table style="width:100%; border-collapse:collapse; margin-top:6px;">
+                            <thead>
+                                <tr>
+                                    <th style="padding:3px 5px; border:1px solid #cbd5e1; background:#e2e8f0; font-size:9px; text-align:left;">Parametre</th>
+                                    ${thCells}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td style="padding:3px 5px; border:1px solid #cbd5e1; font-weight:600; font-size:9px; color:#b45309;">Güneş (kWh/m²/g)</td>
+                                    ${solCells}
+                                </tr>
+                                <tr>
+                                    <td style="padding:3px 5px; border:1px solid #cbd5e1; font-weight:600; font-size:9px; color:#0369a1;">Rüzgar 100m (m/s)</td>
+                                    ${winCells}
+                                </tr>
+                            </tbody>
+                        </table>
+                    `;
+                }
+
+                const container = document.createElement('div');
+                container.style.width = '760px';
+                container.style.padding = '16px 20px';
+                container.style.background = '#ffffff';
+                container.style.color = '#0f172a';
+                container.style.fontFamily = "'Inter', Arial, sans-serif";
+                container.style.lineHeight = '1.35';
+
+                container.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2.5px solid #0f172a; padding-bottom:8px; margin-bottom:10px;">
+                        <div>
+                            <div style="font-size:16px; font-weight:700; color:#0f172a;">MUĞLA HİBRİT YENİLENEBİLİR ENERJİ FİZİBİLİTE RAPORU</div>
+                            <div style="font-size:10.5px; color:#475569; margin-top:2px;">CBS (GIS) Yer Seçimi + Global Atlas (250m) &amp; ECMWF ERA5 Reanalysis (NetCDF)</div>
+                        </div>
+                        <div style="text-align:right; font-size:9.5px; color:#334155;">
+                            <div><b>Tarih:</b> ${new Date().toLocaleDateString('tr-TR')}</div>
+                            <div><b>Dönem:</b> ${periodLbl}</div>
+                            <div><b>Mod:</b> ${currentMode.toUpperCase()} (%${sPct} Güneş / %${wPct} Rüzgar)</div>
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
+                        <div style="border:1px solid #cbd5e1; border-radius:7px; padding:9px 11px; background:#f8fafc;">
+                            <div style="font-size:11px; font-weight:700; color:#0f172a; margin-bottom:5px; text-transform:uppercase;">📐 Seçili Alan ve Coğrafi Büyüklük</div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Kapsam:</b> ${ctx.area.scopeName}</div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Sınırlar:</b> ${ctx.area.bbox.min_lat.toFixed(3)}°–${ctx.area.bbox.max_lat.toFixed(3)}°K, ${ctx.area.bbox.min_lon.toFixed(3)}°–${ctx.area.bbox.max_lon.toFixed(3)}°D</div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Geçerli Kara Alanı:</b> <b>${Math.round(ctx.area.landAreaM2).toLocaleString('tr-TR')} m²</b></div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Alan (Hektar / km²):</b> ${ctx.area.landAreaHa.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} ha &nbsp;|&nbsp; <b>${ctx.area.landAreaKm2.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} km²</b></div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Bölge Ort. Güneş / Rüzgar:</b> ${st.solar_mean} ${lastSuitabilityData.solar_unit || 'kWh/kWp'} &nbsp;/&nbsp; ${st.wind_mean} m/s</div>
+                        </div>
+
+                        <div style="border:1px solid #cbd5e1; border-radius:7px; padding:9px 11px; background:#f8fafc;">
+                            <div style="font-size:11px; font-weight:700; color:#0f172a; margin-bottom:5px; text-transform:uppercase;">📍 ${ctx.targetPoint.type}</div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Koordinat (EPSG:4326):</b> ${ctx.targetPoint.lat.toFixed(5)}° K, ${ctx.targetPoint.lon.toFixed(5)}° D</div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Güneş Potansiyeli:</b> <b style="color:#b45309;">${ctx.targetPoint.solar} ${ctx.targetPoint.solarUnit}</b></div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Rüzgar Hızı (100m):</b> <b style="color:#0369a1;">${ctx.targetPoint.wind} m/s</b></div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Hibrit Uygunluk Skoru:</b> <b style="color:#047857;">${ctx.targetPoint.score} / 100</b></div>
+                            <div style="font-size:10px; margin:2px 0;"><b>ERA5 Tamamlayıcılık (r):</b> <b>${s ? s.corr_daily : '-'}</b> (${corrInfo.text})</div>
+                        </div>
+                    </div>
+
+                    <div style="border:1px solid #cbd5e1; border-radius:7px; padding:9px 11px; margin-bottom:10px; background:#f0fdf4;">
+                        <div style="font-size:11px; font-weight:700; color:#065f46; margin-bottom:5px; text-transform:uppercase;">⚡ Örnek Hibrit Santral Fizibilitesi (1 MW Güneş + 1 MW Rüzgar = 2 MW)</div>
+                        <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; text-align:center;">
+                            <div style="background:#ffffff; border:1px solid #bbf7d0; border-radius:6px; padding:6px;">
+                                <div style="font-size:9px; color:#475569;">1 MW Güneş (GES)</div>
+                                <div style="font-size:13px; font-weight:700; color:#b45309;">${ctx.feasibility.annualSolarMWhPerMW.toLocaleString('tr-TR')} MWh/yıl</div>
+                            </div>
+                            <div style="background:#ffffff; border:1px solid #bbf7d0; border-radius:6px; padding:6px;">
+                                <div style="font-size:9px; color:#475569;">1 MW Rüzgar (CF %${ctx.feasibility.windCFPct})</div>
+                                <div style="font-size:13px; font-weight:700; color:#0369a1;">${ctx.feasibility.annualWindMWhPerMW.toLocaleString('tr-TR')} MWh/yıl</div>
+                            </div>
+                            <div style="background:#ffffff; border:1px solid #bbf7d0; border-radius:6px; padding:6px;">
+                                <div style="font-size:9px; color:#475569;">Toplam Hibrit Üretim</div>
+                                <div style="font-size:13px; font-weight:700; color:#047857;">${ctx.feasibility.totalHybridMWh.toLocaleString('tr-TR')} MWh/yıl</div>
+                            </div>
+                            <div style="background:#ffffff; border:1px solid #bbf7d0; border-radius:6px; padding:6px;">
+                                <div style="font-size:9px; color:#475569;">CO₂ Tasarrufu / Hane</div>
+                                <div style="font-size:12px; font-weight:700; color:#0f172a;">${ctx.feasibility.co2SavedTons.toLocaleString('tr-TR')} t / ${ctx.feasibility.householdsPowered} hane</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    ${s ? `
+                    <div style="border:1px solid #cbd5e1; border-radius:7px; padding:9px 11px; margin-bottom:10px; background:#ffffff;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                            <div style="font-size:11px; font-weight:700; color:#0f172a; text-transform:uppercase;">📈 ERA5 Reanalysis (2025) Zaman Serisi ve Doğrulama</div>
+                            <div style="font-size:9.5px; color:#475569;">ERA5 Hücre: ${ctx.era5Cell.lat.toFixed(2)}°K, ${ctx.era5Cell.lon.toFixed(2)}°D | Günlük Ort: ${s.solar_daily_mean_kwh_m2} kWh/m²/gün (${s.solar_annual_ghi_kwh_m2} kWh/m²/yıl) | Rüzgar: ${s.wind_mean_ms} m/s</div>
+                        </div>
+                        ${chartImg ? `<div style="background:#0f172a; border-radius:6px; padding:6px; text-align:center;"><img src="${chartImg}" style="max-width:100%; max-height:185px;" /></div>` : ''}
+                        ${monthlyColsHtml}
+                    </div>
+                    ` : ''}
+
+                    <div style="font-size:8.5px; color:#64748b; border-top:1px solid #cbd5e1; padding-top:6px; display:flex; justify-content:space-between;">
+                        <span>Veri Kaynakları: Global Solar Atlas (PVOUT 250m), Global Wind Atlas (100m 250m), ECMWF ERA5 Reanalysis (0.25° NetCDF).</span>
+                        <span>CBS Hibrit Enerji Karar Destek Sistemi</span>
+                    </div>
+                `;
+
+                const dateTag = new Date().toISOString().slice(0, 10);
+                await html2pdf()
+                    .set({
+                        margin: 6,
+                        filename: `Mugla_Hibrit_Fizibilite_${dateTag}.pdf`,
+                        image: { type: 'jpeg', quality: 0.96 },
+                        html2canvas: { scale: 2, useCORS: true },
+                        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                    })
+                    .from(container)
+                    .save();
+            } catch (err) {
+                console.error(err);
+                alert('PDF oluşturulurken bir hata oluştu.');
+            } finally {
+                btn.textContent = origText;
+                btn.disabled = false;
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            await populatePeriodDropdown();
+            updateLegendTitle();
             runSuitabilityAnalysis();
         });
     </script>

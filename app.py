@@ -1,13 +1,14 @@
 import base64
 import io
+import json
 import os
 import numpy as np
 import rasterio
 from rasterio.windows import from_bounds as window_from_bounds
-from rasterio.transform import xy as transform_xy
+from rasterio.transform import xy as transform_xy, from_bounds as transform_from_bounds
+from rasterio.warp import reproject, Resampling
 from flask import Flask, jsonify, render_template, request
 import matplotlib
-import matplotlib.cm as cm
 from matplotlib.colors import LinearSegmentedColormap
 from PIL import Image
 
@@ -18,6 +19,7 @@ app = Flask(__name__, template_folder=".")
 
 SOLAR_TIF = "mugla_solar.tif"
 WIND_TIF = "mugla_wind.tif"
+ERA5_JSON = "mugla_era5_timeseries.json"
 
 # Mavi -> Yeşil -> Sarı -> Kırmızı CBS Uygunluk (Suitability) Renk Haritası
 SUITABILITY_CMAP = LinearSegmentedColormap.from_list(
@@ -60,7 +62,6 @@ def load_datasets():
     solar_data[invalid_mask] = np.nan
     wind_data[invalid_mask] = np.nan
 
-    # Tüm Muğla için global min-max değerleri (nokta sorgulamada 0-100 skoru için)
     s_min, s_max = float(np.nanmin(solar_data)), float(np.nanmax(solar_data))
     w_min, w_max = float(np.nanmin(wind_data)), float(np.nanmax(wind_data))
 
@@ -80,7 +81,84 @@ def load_datasets():
     }
 
 
+def load_era5():
+    """Ön işlenmiş ERA5 zaman serisi JSON dosyasını belleğe yükler."""
+    if os.path.exists(ERA5_JSON):
+        with open(ERA5_JSON, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return None
+
+
 DATA = load_datasets()
+ERA5_DATA = load_era5()
+ERA5_MONTHLY_GRIDS = {}
+
+
+def get_era5_monthly_grids(month_index: int):
+    """
+    Seçilen ay indeksine ait ERA5 0.25° güneş (kWh/m2/gün) ve rüzgar (m/s) matrislerini
+    bilinear yeniden örnekleme ile Muğla 560x920 kara maskesine hizalar ve önbelleğe alır.
+    """
+    if ERA5_DATA is None:
+        return None, None
+    if month_index in ERA5_MONTHLY_GRIDS:
+        return ERA5_MONTHLY_GRIDS[month_index]
+
+    lats = ERA5_DATA["lats"]
+    lons = ERA5_DATA["lons"]
+    n_lat, n_lon = len(lats), len(lons)
+
+    sol_coarse = np.zeros((n_lat, n_lon), dtype=np.float32)
+    win_coarse = np.zeros((n_lat, n_lon), dtype=np.float32)
+    for i in range(n_lat):
+        for j in range(n_lon):
+            cell = ERA5_DATA["cells"][f"{i}_{j}"]
+            sol_coarse[i, j] = float(cell["monthly_solar"][month_index])
+            win_coarse[i, j] = float(cell["monthly_wind"][month_index])
+
+    # ERA5 lats azalan (37.75 -> 36.0), lons artan (27.0 -> 29.5)
+    step_lat = abs(lats[1] - lats[0]) if n_lat > 1 else 0.25
+    step_lon = abs(lons[1] - lons[0]) if n_lon > 1 else 0.25
+    src_transform = transform_from_bounds(
+        min(lons) - step_lon / 2.0,
+        min(lats) - step_lat / 2.0,
+        max(lons) + step_lon / 2.0,
+        max(lats) + step_lat / 2.0,
+        n_lon,
+        n_lat,
+    )
+
+    h, w = DATA["shape"]
+    dst_transform = DATA["transform"]
+    sol_fine = np.full((h, w), np.nan, dtype=np.float32)
+    win_fine = np.full((h, w), np.nan, dtype=np.float32)
+
+    reproject(
+        source=sol_coarse,
+        destination=sol_fine,
+        src_transform=src_transform,
+        src_crs="EPSG:4326",
+        dst_transform=dst_transform,
+        dst_crs="EPSG:4326",
+        resampling=Resampling.bilinear,
+    )
+    reproject(
+        source=win_coarse,
+        destination=win_fine,
+        src_transform=src_transform,
+        src_crs="EPSG:4326",
+        dst_transform=dst_transform,
+        dst_crs="EPSG:4326",
+        resampling=Resampling.bilinear,
+    )
+
+    # Deniz/su yüzeylerini Muğla 250m kara maskesiyle şeffaf bırak
+    sea_mask = np.isnan(DATA["solar"]) | np.isnan(DATA["wind"])
+    sol_fine[sea_mask] = np.nan
+    win_fine[sea_mask] = np.nan
+
+    ERA5_MONTHLY_GRIDS[month_index] = (sol_fine, win_fine)
+    return sol_fine, win_fine
 
 
 def min_max_normalize(arr: np.ndarray) -> np.ndarray:
@@ -95,6 +173,15 @@ def min_max_normalize(arr: np.ndarray) -> np.ndarray:
         out[valid] = 0.5
         return out
     return (arr - vmin) / (vmax - vmin)
+
+
+def parse_solar_weight(raw_val) -> float:
+    """Kullanıcıdan gelen güneş ağırlığını [0.0, 1.0] aralığında güvenli float'a çevirir."""
+    try:
+        w = float(raw_val)
+    except (TypeError, ValueError):
+        w = 0.5
+    return float(np.clip(w, 0.0, 1.0))
 
 
 @app.route("/")
@@ -116,6 +203,37 @@ def metadata():
             "shape": DATA["shape"],
             "crs": DATA["crs"],
             "global_stats": DATA["global_stats"],
+            "era5_available": ERA5_DATA is not None,
+            "era5_metadata": ERA5_DATA["metadata"] if ERA5_DATA else None,
+            "era5_months": ERA5_DATA["month_labels"] if ERA5_DATA else [],
+        }
+    )
+
+
+@app.route("/api/era5_timeseries", methods=["GET"])
+def era5_timeseries():
+    """Verilen (lat, lon) koordinatına en yakın 0.25° ERA5 hücresinin günlük/aylık zaman serisini döndürür."""
+    if ERA5_DATA is None:
+        return jsonify({"available": False, "error": "ERA5 zaman serisi verisi henüz üretilmemiş."}), 404
+
+    lat = request.args.get("lat", type=float)
+    lon = request.args.get("lon", type=float)
+    if lat is None or lon is None:
+        return jsonify({"error": "lat ve lon parametreleri gereklidir."}), 400
+
+    lats = np.array(ERA5_DATA["lats"], dtype=float)
+    lons = np.array(ERA5_DATA["lons"], dtype=float)
+    i = int(np.argmin(np.abs(lats - lat)))
+    j = int(np.argmin(np.abs(lons - lon)))
+    cell = ERA5_DATA["cells"][f"{i}_{j}"]
+
+    return jsonify(
+        {
+            "available": True,
+            "metadata": ERA5_DATA["metadata"],
+            "daily_dates": ERA5_DATA["daily_dates"],
+            "month_labels": ERA5_DATA["month_labels"],
+            "cell": cell,
         }
     )
 
@@ -124,15 +242,19 @@ def metadata():
 def query_point():
     """
     Haritada tıklanan koordinattaki (lat, lon) Güneş (PVOUT - kWh/kWp),
-    Rüzgar (m/s) ve Hibrit Potansiyel Skorunu (0-100 arası) döndürür.
+    Rüzgar (m/s) ve ağırlıklı Hibrit Potansiyel Skorunu (0-100 arası) döndürür.
     """
     if request.method == "POST":
         payload = request.get_json(silent=True) or {}
         lat = payload.get("lat")
         lon = payload.get("lon")
+        w_solar = parse_solar_weight(payload.get("solar_weight", 0.5))
     else:
         lat = request.args.get("lat", type=float)
         lon = request.args.get("lon", type=float)
+        w_solar = parse_solar_weight(request.args.get("solar_weight", 0.5))
+
+    w_wind = 1.0 - w_solar
 
     if lat is None or lon is None:
         return jsonify({"error": "Geçersiz koordinat (lat, lon gerekli)."}), 400
@@ -191,7 +313,7 @@ def query_point():
     )
     norm_solar = float(np.clip(norm_solar, 0.0, 1.0))
     norm_wind = float(np.clip(norm_wind, 0.0, 1.0))
-    hybrid_score_0_100 = (0.5 * norm_solar + 0.5 * norm_wind) * 100.0
+    hybrid_score_0_100 = (w_solar * norm_solar + w_wind * norm_wind) * 100.0
 
     return jsonify(
         {
@@ -202,6 +324,8 @@ def query_point():
             "wind_ms": round(wind_val, 2),
             "norm_solar_pct": round(norm_solar * 100.0, 1),
             "norm_wind_pct": round(norm_wind * 100.0, 1),
+            "solar_weight": round(w_solar, 2),
+            "wind_weight": round(w_wind, 2),
             "hybrid_score": round(hybrid_score_0_100, 1),
         }
     )
@@ -210,9 +334,9 @@ def query_point():
 @app.route("/api/suitability", methods=["POST"])
 def suitability():
     """
-    Seçilen Bounding Box ve moda ('solar', 'wind', 'hybrid') göre:
+    Seçilen Bounding Box, mod ('solar', 'wind', 'hybrid') ve ağırlıklara göre:
     1. Bölgedeki verileri Min-Max normalizasyonu ile [0, 1] aralığına çeker.
-    2. Hibrit Skor = 0.5 * Norm_Solar + 0.5 * Norm_Wind hesaplar.
+    2. Hibrit Skor = w_solar * Norm_Solar + (1 - w_solar) * Norm_Wind hesaplar.
     3. Deniz/su yüzeylerindeki NoData/NaN pikselleri şeffaf yaparak RGBA ısı haritası üretir.
     4. Seçilen alandaki En Uygun Kurulum Noktasını (Best Optimal Location) bulur.
     """
@@ -221,6 +345,29 @@ def suitability():
     if mode not in ("solar", "wind", "hybrid"):
         mode = "hybrid"
 
+    w_solar = parse_solar_weight(payload.get("solar_weight", 0.5))
+    w_wind = 1.0 - w_solar
+    month_index = payload.get("month_index", None)
+
+    is_monthly = False
+    period_label = "Yıllık (Global Atlas 250m)"
+    solar_unit = "kWh/kWp"
+
+    if month_index is not None and ERA5_DATA is not None:
+        try:
+            m_idx = int(month_index)
+            if 0 <= m_idx < len(ERA5_DATA["month_labels"]):
+                full_solar, full_wind = get_era5_monthly_grids(m_idx)
+                is_monthly = True
+                period_label = f"{ERA5_DATA['month_labels'][m_idx]} (ERA5)"
+                solar_unit = "kWh/m²/gün"
+            else:
+                full_solar, full_wind = DATA["solar"], DATA["wind"]
+        except (TypeError, ValueError):
+            full_solar, full_wind = DATA["solar"], DATA["wind"]
+    else:
+        full_solar, full_wind = DATA["solar"], DATA["wind"]
+
     b = DATA["bounds"]
     bbox = payload.get("bbox") or {}
     min_lon = float(bbox.get("min_lon", b.left))
@@ -228,7 +375,6 @@ def suitability():
     max_lon = float(bbox.get("max_lon", b.right))
     max_lat = float(bbox.get("max_lat", b.top))
 
-    # Muğla sınırları ile kesişimini al (clipping)
     clipped_min_lon = max(b.left, min(min_lon, max_lon))
     clipped_max_lon = min(b.right, max(min_lon, max_lon))
     clipped_min_lat = max(b.bottom, min(min_lat, max_lat))
@@ -263,8 +409,8 @@ def suitability():
     if row_stop <= row_start or col_stop <= col_start:
         return jsonify({"error": "Seçilen alan çok küçük veya geçersiz."}), 400
 
-    sub_solar = DATA["solar"][row_start:row_stop, col_start:col_stop].copy()
-    sub_wind = DATA["wind"][row_start:row_stop, col_start:col_stop].copy()
+    sub_solar = full_solar[row_start:row_stop, col_start:col_stop].copy()
+    sub_wind = full_wind[row_start:row_stop, col_start:col_stop].copy()
 
     valid_mask = (~np.isnan(sub_solar)) & (~np.isnan(sub_wind))
     if not np.any(valid_mask):
@@ -277,10 +423,9 @@ def suitability():
             400,
         )
 
-    # Min-Max Normalizasyonu [0, 1]
     norm_solar = min_max_normalize(sub_solar)
     norm_wind = min_max_normalize(sub_wind)
-    hybrid_norm = 0.5 * norm_solar + 0.5 * norm_wind
+    hybrid_norm = w_solar * norm_solar + w_wind * norm_wind
 
     if mode == "solar":
         active_grid = norm_solar
@@ -290,9 +435,8 @@ def suitability():
         mode_label = "Wind Mode (Rüzgar Potansiyeli)"
     else:
         active_grid = hybrid_norm
-        mode_label = "Hybrid Mode (0.5 × Güneş + 0.5 × Rüzgar)"
+        mode_label = f"Hybrid Mode ({w_solar:.2f} × Güneş + {w_wind:.2f} × Rüzgar)"
 
-    # En Uygun Kurulum Noktası (Best Optimal Location) tespiti
     flat_idx = int(np.nanargmax(active_grid))
     best_r_local, best_c_local = np.unravel_index(flat_idx, active_grid.shape)
     best_r_global = row_start + int(best_r_local)
@@ -302,22 +446,20 @@ def suitability():
         transform, best_r_global, best_c_global, offset="center"
     )
 
-    best_solar_val = float( sub_solar[best_r_local, best_c_local] )
-    best_wind_val = float( sub_wind[best_r_local, best_c_local] )
-    best_norm_solar = float( norm_solar[best_r_local, best_c_local] )
-    best_norm_wind = float( norm_wind[best_r_local, best_c_local] )
-    best_hybrid_val = float( hybrid_norm[best_r_local, best_c_local] )
-    best_mode_score = float( active_grid[best_r_local, best_c_local] )
+    best_solar_val = float(sub_solar[best_r_local, best_c_local])
+    best_wind_val = float(sub_wind[best_r_local, best_c_local])
+    best_norm_solar = float(norm_solar[best_r_local, best_c_local])
+    best_norm_wind = float(norm_wind[best_r_local, best_c_local])
+    best_hybrid_val = float(hybrid_norm[best_r_local, best_c_local])
+    best_mode_score = float(active_grid[best_r_local, best_c_local])
 
-    # Seçilen pencerenin tam coğrafi sınırlarını hesapla (Leaflet imageOverlay için)
     west, north = transform * (col_start, row_start)
     east, south = transform * (col_stop, row_stop)
 
-    # Colormap uygula (Mavi -> Yeşil -> Sarı -> Kırmızı) ve Deniz/NoData alanları şeffaf yap
     safe_grid = np.nan_to_num(active_grid, nan=0.0)
     rgba = (SUITABILITY_CMAP(np.clip(safe_grid, 0.0, 1.0)) * 255).astype(np.uint8)
-    rgba[~valid_mask, 3] = 0      # Deniz ve NoData pikselleri tamamen şeffaf
-    rgba[valid_mask, 3] = 210     # Geçerli kara pikselleri yarı saydam
+    rgba[~valid_mask, 3] = 0
+    rgba[valid_mask, 3] = 210
 
     img = Image.fromarray(rgba, mode="RGBA")
     buf = io.BytesIO()
@@ -328,6 +470,11 @@ def suitability():
         {
             "mode": mode,
             "mode_label": mode_label,
+            "is_monthly": is_monthly,
+            "period_label": period_label,
+            "solar_unit": solar_unit,
+            "solar_weight": round(w_solar, 2),
+            "wind_weight": round(w_wind, 2),
             "image_data_url": f"data:image/png;base64,{b64_png}",
             "overlay_bounds": [[float(south), float(west)], [float(north), float(east)]],
             "best_location": {

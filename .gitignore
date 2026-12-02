@@ -1,7 +1,9 @@
-# Büyük ham Türkiye GeoTIFF dosyaları (GitHub'a sadece kesilmiş Muğla verileri yüklenir)
+# Büyük ham Türkiye GeoTIFF ve ham ERA5 arşiv dosyaları
 turkey_solar.tif
 turkey_wind.tif
 TUR_wind-speed_100m.tif
+era5/
+*.aux.xml
 
 # Python önbellek ve sanal ortam dosyaları
 __pycache__/
