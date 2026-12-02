@@ -981,7 +981,7 @@
             };
         }
 
-        async function queryPointClientSide(lat, lon, wSolar) {
+        async function queryPointClientSide(lat, lon, wSolar, monthIndex) {
             const rasters = await getClientRasters();
             const { width, height, solar, wind, sMin, sMax, wMin, wMax } = rasters;
             const wWind = 1.0 - wSolar;
@@ -996,15 +996,44 @@
                 return { valid: false, message: "Seçilen nokta veri matrisi sınırları dışındadır.", lat, lon };
             }
             const idx = row * width + col;
-            const sv = solar[idx], wv = wind[idx];
-            if (Number.isNaN(sv) || Number.isNaN(wv) || sv <= 0 || wv <= 0) {
+            const baseS = solar[idx], baseW = wind[idx];
+            if (Number.isNaN(baseS) || Number.isNaN(baseW) || baseS <= 0 || baseW <= 0) {
                 return { valid: false, message: "Deniz / Su yüzeyi veya veri olmayan alan (NoData).", lat, lon };
             }
-            const normS = Math.max(0, Math.min(1, (sv - sMin) / Math.max(sMax - sMin, 1e-6)));
-            const normW = Math.max(0, Math.min(1, (wv - wMin) / Math.max(wMax - wMin, 1e-6)));
+
+            let sv = baseS, wv = baseW;
+            let loS = sMin, hiS = sMax, loW = wMin, hiW = wMax;
+            let isMonthly = false;
+            let periodLabel = 'Yıllık (Global Atlas 250m)';
+            let solarUnit = 'kWh/kWp/yıl';
+
+            if (monthIndex !== null && monthIndex !== undefined) {
+                const era5 = await getClientEra5();
+                if (era5 && era5.month_labels[monthIndex]) {
+                    const smp = bilinearSampleEra5(era5, lat, lon, monthIndex);
+                    sv = smp.s; wv = smp.w;
+                    loS = Infinity; hiS = -Infinity; loW = Infinity; hiW = -Infinity;
+                    Object.values(era5.cells).forEach(c => {
+                        const cs = c.monthly_solar[monthIndex], cw = c.monthly_wind[monthIndex];
+                        if (cs < loS) loS = cs;
+                        if (cs > hiS) hiS = cs;
+                        if (cw < loW) loW = cw;
+                        if (cw > hiW) hiW = cw;
+                    });
+                    isMonthly = true;
+                    periodLabel = `${era5.month_labels[monthIndex]} (ERA5)`;
+                    solarUnit = 'kWh/m²/gün';
+                }
+            }
+
+            const normS = Math.max(0, Math.min(1, (sv - loS) / Math.max(hiS - loS, 1e-6)));
+            const normW = Math.max(0, Math.min(1, (wv - loW) / Math.max(hiW - loW, 1e-6)));
             const hybrid = (wSolar * normS + wWind * normW) * 100;
             return {
                 valid: true,
+                is_monthly: isMonthly,
+                period_label: periodLabel,
+                solar_unit: solarUnit,
                 lat: Number(lat.toFixed(5)),
                 lon: Number(lon.toFixed(5)),
                 solar_kwh_kwp: Number(sv.toFixed(2)),
@@ -1532,14 +1561,15 @@
             try {
                 let data = null;
                 try {
-                    const res = await fetch(`/api/query_point?lat=${lat}&lon=${lon}&solar_weight=${currentSolarWeight}`);
+                    const mParam = currentMonthIndex !== null ? `&month_index=${currentMonthIndex}` : '';
+                    const res = await fetch(`/api/query_point?lat=${lat}&lon=${lon}&solar_weight=${currentSolarWeight}${mParam}`);
                     if (res.ok) {
                         data = await res.json();
                     } else {
-                        data = await queryPointClientSide(lat, lon, currentSolarWeight);
+                        data = await queryPointClientSide(lat, lon, currentSolarWeight, currentMonthIndex);
                     }
                 } catch (_err) {
-                    data = await queryPointClientSide(lat, lon, currentSolarWeight);
+                    data = await queryPointClientSide(lat, lon, currentSolarWeight, currentMonthIndex);
                 }
 
                 if (queryMarker) map.removeLayer(queryMarker);
@@ -1572,11 +1602,15 @@
                     fillOpacity: 0.9
                 }).addTo(map);
 
+                const ptPeriod = data.period_label || currentPeriodLabel;
+                const ptUnit = data.solar_unit || (data.is_monthly ? 'kWh/m²/gün' : 'kWh/kWp/yıl');
+                const ptSolarTitle = data.is_monthly ? 'Güneş (ERA5 GHI)' : 'Güneş (PVOUT)';
+
                 const popupHtml = `
                     <div>
-                        <div class="popup-title">📍 Nokta Potansiyel Sorgusu</div>
+                        <div class="popup-title">📍 Nokta Sorgusu • ${ptPeriod}</div>
                         <div class="popup-row"><span>Koordinat:</span><b>${data.lat.toFixed(4)}°K, ${data.lon.toFixed(4)}°D</b></div>
-                        <div class="popup-row"><span>Güneş (PVOUT):</span><b style="color:#fbbf24">${data.solar_kwh_kwp} kWh/kWp</b></div>
+                        <div class="popup-row"><span>${ptSolarTitle}:</span><b style="color:#fbbf24">${data.solar_kwh_kwp} ${ptUnit}</b></div>
                         <div class="popup-row"><span>Rüzgar (100m):</span><b style="color:#38bdf8">${data.wind_ms} m/s</b></div>
                         <div class="popup-row"><span>Hibrit Skor:</span><b style="color:#34d399">${data.hybrid_score} / 100</b></div>
                     </div>
@@ -1586,13 +1620,13 @@
                 document.getElementById('point-query-content').innerHTML = `
                     <div class="metric-grid">
                         <div class="metric-box full">
-                            <div class="metric-label">Seçilen Koordinat</div>
+                            <div class="metric-label">Seçilen Koordinat • ${ptPeriod}</div>
                             <div class="metric-value" style="font-size:13.5px;">${data.lat.toFixed(5)}° K, ${data.lon.toFixed(5)}° D</div>
                         </div>
                         <div class="metric-box">
-                            <div class="metric-label">Güneş (PVOUT)</div>
+                            <div class="metric-label">${ptSolarTitle}</div>
                             <div class="metric-value" style="color:#fbbf24;">${data.solar_kwh_kwp}</div>
-                            <div class="metric-sub">kWh/kWp (%${data.norm_solar_pct})</div>
+                            <div class="metric-sub">${ptUnit} (%${data.norm_solar_pct})</div>
                             <div class="progress-bar">
                                 <div class="progress-fill" style="width:${data.norm_solar_pct}%; background:#f59e0b;"></div>
                             </div>
@@ -1617,7 +1651,13 @@
 
                 lastPointQuery = data;
                 // Tıklanan nokta için ERA5 grafiğini ve doğrulamasını güncelle
-                loadEra5ForLocation(lat, lon, '📍 Seçilen Nokta', data.solar_kwh_kwp, data.wind_ms);
+                loadEra5ForLocation(
+                    lat,
+                    lon,
+                    `📍 Seçilen Nokta (${ptPeriod})`,
+                    data.is_monthly ? null : data.solar_kwh_kwp,
+                    data.is_monthly ? null : data.wind_ms
+                );
             } catch (err) {
                 console.error(err);
             }
@@ -1666,7 +1706,7 @@
                     solar: lastPointQuery.solar_kwh_kwp,
                     wind: lastPointQuery.wind_ms,
                     score: lastPointQuery.hybrid_score,
-                    solarUnit: 'kWh/kWp'
+                    solarUnit: lastPointQuery.solar_unit || 'kWh/kWp/yıl'
                 }
                 : {
                     type: 'En Uygun Kurulum Noktası (Optimal)',

@@ -249,10 +249,12 @@ def query_point():
         lat = payload.get("lat")
         lon = payload.get("lon")
         w_solar = parse_solar_weight(payload.get("solar_weight", 0.5))
+        month_index = payload.get("month_index", None)
     else:
         lat = request.args.get("lat", type=float)
         lon = request.args.get("lon", type=float)
         w_solar = parse_solar_weight(request.args.get("solar_weight", 0.5))
+        month_index = request.args.get("month_index", default=None, type=int)
 
     w_wind = 1.0 - w_solar
 
@@ -290,8 +292,26 @@ def query_point():
             }
         )
 
-    solar_val = float(DATA["solar"][row_idx, col_idx])
-    wind_val = float(DATA["wind"][row_idx, col_idx])
+    is_monthly = False
+    period_label = "Yıllık (Global Atlas 250m)"
+    solar_unit = "kWh/kWp/yıl"
+
+    if month_index is not None and ERA5_DATA is not None and 0 <= int(month_index) < len(ERA5_DATA["month_labels"]):
+        m_idx = int(month_index)
+        full_solar, full_wind = get_era5_monthly_grids(m_idx)
+        solar_val = float(full_solar[row_idx, col_idx])
+        wind_val = float(full_wind[row_idx, col_idx])
+        s_min, s_max = float(np.nanmin(full_solar)), float(np.nanmax(full_solar))
+        w_min, w_max = float(np.nanmin(full_wind)), float(np.nanmax(full_wind))
+        is_monthly = True
+        period_label = f"{ERA5_DATA['month_labels'][m_idx]} (ERA5)"
+        solar_unit = "kWh/m²/gün"
+    else:
+        solar_val = float(DATA["solar"][row_idx, col_idx])
+        wind_val = float(DATA["wind"][row_idx, col_idx])
+        stats = DATA["global_stats"]
+        s_min, s_max = stats["solar_min"], stats["solar_max"]
+        w_min, w_max = stats["wind_min"], stats["wind_max"]
 
     if np.isnan(solar_val) or np.isnan(wind_val):
         return jsonify(
@@ -304,13 +324,8 @@ def query_point():
             }
         )
 
-    stats = DATA["global_stats"]
-    norm_solar = (solar_val - stats["solar_min"]) / max(
-        stats["solar_max"] - stats["solar_min"], 1e-6
-    )
-    norm_wind = (wind_val - stats["wind_min"]) / max(
-        stats["wind_max"] - stats["wind_min"], 1e-6
-    )
+    norm_solar = (solar_val - s_min) / max(s_max - s_min, 1e-6)
+    norm_wind = (wind_val - w_min) / max(w_max - w_min, 1e-6)
     norm_solar = float(np.clip(norm_solar, 0.0, 1.0))
     norm_wind = float(np.clip(norm_wind, 0.0, 1.0))
     hybrid_score_0_100 = (w_solar * norm_solar + w_wind * norm_wind) * 100.0
@@ -318,6 +333,9 @@ def query_point():
     return jsonify(
         {
             "valid": True,
+            "is_monthly": is_monthly,
+            "period_label": period_label,
+            "solar_unit": solar_unit,
             "lat": round(lat, 5),
             "lon": round(lon, 5),
             "solar_kwh_kwp": round(solar_val, 2),
@@ -351,7 +369,7 @@ def suitability():
 
     is_monthly = False
     period_label = "Yıllık (Global Atlas 250m)"
-    solar_unit = "kWh/kWp"
+    solar_unit = "kWh/kWp/yıl"
 
     if month_index is not None and ERA5_DATA is not None:
         try:
