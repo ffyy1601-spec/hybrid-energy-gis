@@ -578,12 +578,27 @@
             <button id="btn-wind" class="mode-btn" onclick="setMode('wind')">💨 Wind</button>
             <button id="btn-hybrid" class="mode-btn active-hybrid" onclick="setMode('hybrid')">⚡ Hybrid</button>
 
-            <div class="slider-group" title="Hibrit Mod için MCDA Güneş / Rüzgar Ağırlığı">
-                <span class="weight-label" style="color:#fbbf24;" id="lbl-w-solar">☀️ 50%</span>
+            <div class="slider-group" title="Hibrit Mod için Güneş / Rüzgar Oranı">
+                <span class="weight-label" style="color:#fbbf24;" id="lbl-w-solar">☀️ 40%</span>
                 <input id="weight-slider" type="range" min="0" max="100" step="5" value="50"
                        oninput="previewWeightChange(this.value)" onchange="applyWeightChange(this.value)" />
-                <span class="weight-label" style="color:#38bdf8;" id="lbl-w-wind">💨 50%</span>
+                <span class="weight-label" style="color:#38bdf8;" id="lbl-w-wind">💨 40%</span>
             </div>
+
+            <select id="slope-limit-select" class="period-select" style="border-color:#a78bfa; color:#ede9fe;" onchange="setSlopeLimit(this.value)" title="Maksimum Arazi Eğimi Kısıtı (Dik yamaçları haritadan eler)">
+                <option value="15" selected>🏔️ Eğim ≤ 15°</option>
+                <option value="10">🏔️ Eğim ≤ 10°</option>
+                <option value="20">🏔️ Eğim ≤ 20°</option>
+                <option value="30">🏔️ Eğim ≤ 30°</option>
+                <option value="0">🏔️ Eğim: Limitsiz</option>
+            </select>
+
+            <select id="slope-weight-select" class="period-select" style="border-color:#c084fc; color:#f3e8ff;" onchange="setSlopeWeight(this.value)" title="Eğim kriterinin MCDA formülündeki ağırlığı">
+                <option value="0.20" selected>⚖️ Eğim %20</option>
+                <option value="0.00">⚖️ Eğim %0</option>
+                <option value="0.10">⚖️ Eğim %10</option>
+                <option value="0.30">⚖️ Eğim %30</option>
+            </select>
 
             <button id="btn-draw-box" class="action-btn" onclick="startRectangleDraw()">📐 Alan Seç</button>
             <button id="btn-reset-area" class="action-btn" onclick="resetToFullMugla()">🔄 Tüm Muğla</button>
@@ -614,6 +629,10 @@
                 <span>0.5 (Orta)</span>
                 <span>0.75 (Yüksek)</span>
                 <span>1.0 (Optimal)</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; margin-top:6px; font-size:10.5px; color:#94a3b8;">
+                <span style="display:inline-block; width:12px; height:12px; border-radius:3px; background:rgba(30,41,59,0.85); border:1px solid #64748b;"></span>
+                <span id="legend-steep-label">Koyu Gri: Elenen Dik Arazi (&gt; 15°)</span>
             </div>
         </div>
 
@@ -685,7 +704,9 @@
         const BBOX_DEFAULT = { min_lon: 27.1, min_lat: 36.2, max_lon: 29.4, max_lat: 37.6 };
 
         let currentMode = 'hybrid';
-        let currentSolarWeight = 0.5;
+        let currentSolarWeight = 0.5;   // Güneş / Rüzgar iç oranı (0..1)
+        let currentSlopeWeight = 0.20;  // Eğim MCDA ağırlığı (varsayılan %20)
+        let currentMaxSlopeDeg = 15.0;  // Maksimum eğim kısıtı (null ise limitsiz)
         let currentMonthIndex = null; // null = Yıllık (Global Atlas), 0..11 = ERA5 Ay
         let currentPeriodLabel = 'Yıllık (Global Atlas 250m)';
         let era5MonthLabels = [];
@@ -704,12 +725,14 @@
         let lastEra5Payload = null;
         let lastEra5Context = null; // { label, atlasSolar, atlasWind, lat, lon }
 
-        // Statik GitHub Pages modu için GeoTIFF yükleyici
+        // Statik GitHub Pages modu için GeoTIFF yükleyici (Güneş + Rüzgar + DEM + Eğim)
         async function getClientRasters() {
             if (clientRasterCache) return clientRasterCache;
-            const [sRes, wRes] = await Promise.all([
+            const [sRes, wRes, dRes, slRes] = await Promise.all([
                 fetch('./mugla_solar.tif'),
-                fetch('./mugla_wind.tif')
+                fetch('./mugla_wind.tif'),
+                fetch('./mugla_dem.tif').catch(() => null),
+                fetch('./mugla_slope.tif').catch(() => null)
             ]);
             const [sBuf, wBuf] = await Promise.all([sRes.arrayBuffer(), wRes.arrayBuffer()]);
             const [sTiff, wTiff] = await Promise.all([
@@ -722,6 +745,15 @@
             const sRaster = (await sImg.readRasters())[0];
             const wRaster = (await wImg.readRasters())[0];
 
+            let dRaster = null, slRaster = null;
+            if (dRes && dRes.ok && slRes && slRes.ok) {
+                const [dBuf, slBuf] = await Promise.all([dRes.arrayBuffer(), slRes.arrayBuffer()]);
+                const [dTiff, slTiff] = await Promise.all([GeoTIFF.fromArrayBuffer(dBuf), GeoTIFF.fromArrayBuffer(slBuf)]);
+                const [dImg, slImg] = await Promise.all([dTiff.getImage(), slTiff.getImage()]);
+                dRaster = (await dImg.readRasters())[0];
+                slRaster = (await slImg.readRasters())[0];
+            }
+
             let sMin = Infinity, sMax = -Infinity, wMin = Infinity, wMax = -Infinity;
             for (let i = 0; i < sRaster.length; i++) {
                 const sv = sRaster[i], wv = wRaster[i];
@@ -732,7 +764,7 @@
                     if (wv > wMax) wMax = wv;
                 }
             }
-            clientRasterCache = { width, height, solar: sRaster, wind: wRaster, sMin, sMax, wMin, wMax };
+            clientRasterCache = { width, height, solar: sRaster, wind: wRaster, dem: dRaster, slope: slRaster, sMin, sMax, wMin, wMax };
             return clientRasterCache;
         }
 
@@ -818,16 +850,18 @@
             return { sRatio: interpRatio('monthly_solar'), wRatio: interpRatio('monthly_wind') };
         }
 
-        async function computeSuitabilityClientSide(mode, bboxInput, wSolar, monthIndex) {
+        async function computeSuitabilityClientSide(mode, bboxInput, pSolar, monthIndex, wSlopeIn, maxSlopeDeg) {
             const rasters = await getClientRasters();
-            const { width, height, solar, wind } = rasters;
-            const wWind = 1.0 - wSolar;
+            const { width, height, solar, wind, dem, slope } = rasters;
+            const wSlope = slope ? wSlopeIn : 0.0;
+            const wSolar = (1.0 - wSlope) * pSolar;
+            const wWind = (1.0 - wSlope) * (1.0 - pSolar);
             const b = bboxInput || BBOX_DEFAULT;
 
             let era5 = null;
             let isMonthly = false;
             let periodLabel = 'Yıllık (Global Atlas 250m)';
-            let solarUnit = 'kWh/kWp';
+            let solarUnit = 'kWh/kWp/yıl';
             if (monthIndex !== null && monthIndex !== undefined) {
                 era5 = await getClientEra5();
                 if (era5 && era5.month_labels[monthIndex]) {
@@ -860,11 +894,13 @@
 
             const subSol = new Float32Array(subW * subH);
             const subWin = new Float32Array(subW * subH);
-            const validArr = new Uint8Array(subW * subH);
+            const subSlp = new Float32Array(subW * subH);
+            const stateArr = new Uint8Array(subW * subH); // 0=deniz, 1=uygun kara, 2=elenen dik kara
 
             let sMin = Infinity, sMax = -Infinity, sSum = 0;
             let wMin = Infinity, wMax = -Infinity, wSum = 0;
-            let validCount = 0;
+            let slpSum = 0;
+            let validCount = 0, totalLandCount = 0, excludedCount = 0;
 
             for (let r = 0; r < subH; r++) {
                 const gR = rowStart + r;
@@ -877,6 +913,17 @@
                     if (Number.isNaN(baseS) || Number.isNaN(baseW) || baseS <= 0 || baseW <= 0) {
                         continue;
                     }
+                    totalLandCount++;
+                    const slv = slope && !Number.isNaN(slope[idx]) ? slope[idx] : 0;
+                    subSlp[lIdx] = slv;
+                    slpSum += slv;
+
+                    if (slope && maxSlopeDeg !== null && maxSlopeDeg > 0 && slv > maxSlopeDeg) {
+                        stateArr[lIdx] = 2;
+                        excludedCount++;
+                        continue;
+                    }
+
                     let sv = baseS, wv = baseW;
                     if (isMonthly) {
                         const lonCenter = BBOX_DEFAULT.min_lon + (gC + 0.5) * resX;
@@ -886,7 +933,7 @@
                     }
                     subSol[lIdx] = sv;
                     subWin[lIdx] = wv;
-                    validArr[lIdx] = 1;
+                    stateArr[lIdx] = 1;
                     if (sv < sMin) sMin = sv;
                     if (sv > sMax) sMax = sv;
                     if (wv < wMin) wMin = wv;
@@ -897,8 +944,11 @@
                 }
             }
 
-            if (validCount === 0) {
+            if (totalLandCount === 0) {
                 return { error: "Seçilen alanda geçerli kara verisi bulunmuyor (tamamı deniz/su yüzeyi)." };
+            }
+            if (validCount === 0) {
+                return { error: `Seçilen alandaki tüm araziler maksimum eğim sınırının (${maxSlopeDeg}°) üzerinde! Eğim limitini yükseltin.` };
             }
 
             const canvas = document.createElement('canvas');
@@ -909,24 +959,36 @@
             const data = imgData.data;
 
             let bestScore = -1, bestR = rowStart, bestC = colStart;
-            let bestNormS = 0, bestNormW = 0, bestHybrid = 0, bestS = 0, bestW = 0;
+            let bestNormS = 0, bestNormW = 0, bestNormSlp = 1, bestHybrid = 0, bestS = 0, bestW = 0;
 
             const sRange = Math.max(sMax - sMin, 1e-6);
             const wRange = Math.max(wMax - wMin, 1e-6);
+            const refSlopeMax = (maxSlopeDeg !== null && maxSlopeDeg > 0) ? maxSlopeDeg : 35.0;
 
             for (let r = 0; r < subH; r++) {
                 for (let c = 0; c < subW; c++) {
                     const lIdx = r * subW + c;
                     const pIdx = lIdx * 4;
-                    if (!validArr[lIdx]) {
+                    const stCode = stateArr[lIdx];
+                    if (stCode === 0) {
                         data[pIdx + 3] = 0;
                         continue;
                     }
-                    const sv = subSol[lIdx], wv = subWin[lIdx];
+                    if (stCode === 2) {
+                        data[pIdx] = 30;
+                        data[pIdx + 1] = 41;
+                        data[pIdx + 2] = 59;
+                        data[pIdx + 3] = 145;
+                        continue;
+                    }
+                    const sv = subSol[lIdx], wv = subWin[lIdx], slv = subSlp[lIdx];
                     const normS = (sv - sMin) / sRange;
                     const normW = (wv - wMin) / wRange;
-                    const hybrid = wSolar * normS + wWind * normW;
-                    const active = mode === 'solar' ? normS : (mode === 'wind' ? normW : hybrid);
+                    const normSlp = slope ? Math.max(0, Math.min(1, 1.0 - slv / refSlopeMax)) : 1.0;
+                    const hybrid = wSolar * normS + wWind * normW + wSlope * normSlp;
+                    const active = mode === 'solar'
+                        ? ((1.0 - wSlope) * normS + wSlope * normSlp)
+                        : (mode === 'wind' ? ((1.0 - wSlope) * normW + wSlope * normSlp) : hybrid);
 
                     if (active > bestScore) {
                         bestScore = active;
@@ -934,6 +996,7 @@
                         bestC = colStart + c;
                         bestNormS = normS;
                         bestNormW = normW;
+                        bestNormSlp = normSlp;
                         bestHybrid = hybrid;
                         bestS = sv;
                         bestW = wv;
@@ -955,14 +1018,20 @@
 
             const bestLon = BBOX_DEFAULT.min_lon + (bestC + 0.5) * resX;
             const bestLat = BBOX_DEFAULT.max_lat - (bestR + 0.5) * resY;
+            const bestGIdx = bestR * width + bestC;
+            const bestElev = dem && !Number.isNaN(dem[bestGIdx]) ? Number(dem[bestGIdx].toFixed(1)) : null;
+            const bestSlp = slope && !Number.isNaN(slope[bestGIdx]) ? Number(slope[bestGIdx].toFixed(2)) : null;
+            const bestSlpPct = bestSlp !== null ? Number((Math.tan((bestSlp * Math.PI) / 180.0) * 100.0).toFixed(1)) : null;
 
             return {
                 mode,
                 is_monthly: isMonthly,
                 period_label: periodLabel,
                 solar_unit: solarUnit,
-                solar_weight: Number(wSolar.toFixed(2)),
-                wind_weight: Number(wWind.toFixed(2)),
+                solar_weight: Number(wSolar.toFixed(3)),
+                wind_weight: Number(wWind.toFixed(3)),
+                slope_weight: Number(wSlope.toFixed(3)),
+                max_slope_deg: maxSlopeDeg,
                 image_data_url: canvas.toDataURL('image/png'),
                 overlay_bounds: [[south, west], [north, east]],
                 best_location: {
@@ -970,14 +1039,22 @@
                     lon: Number(bestLon.toFixed(5)),
                     solar_kwh_kwp: Number(bestS.toFixed(2)),
                     wind_ms: Number(bestW.toFixed(2)),
+                    elevation_m: bestElev,
+                    slope_deg: bestSlp,
+                    slope_pct: bestSlpPct,
                     norm_solar: Number(bestNormS.toFixed(3)),
                     norm_wind: Number(bestNormW.toFixed(3)),
+                    norm_slope: Number(bestNormSlp.toFixed(3)),
                     hybrid_score_0_1: Number(bestHybrid.toFixed(3)),
                     hybrid_score_0_100: Number((bestHybrid * 100).toFixed(1)),
                     active_mode_score_0_100: Number((bestScore * 100).toFixed(1))
                 },
                 region_stats: {
                     valid_pixels: validCount,
+                    total_land_pixels: totalLandCount,
+                    excluded_steep_pixels: excludedCount,
+                    excluded_steep_pct: Number(((excludedCount / Math.max(totalLandCount, 1)) * 100).toFixed(1)),
+                    slope_mean_deg: slope ? Number((slpSum / Math.max(totalLandCount, 1)).toFixed(2)) : null,
                     solar_min: Number(sMin.toFixed(2)),
                     solar_max: Number(sMax.toFixed(2)),
                     solar_mean: Number((sSum / validCount).toFixed(2)),
@@ -988,10 +1065,12 @@
             };
         }
 
-        async function queryPointClientSide(lat, lon, wSolar, monthIndex) {
+        async function queryPointClientSide(lat, lon, pSolar, monthIndex, wSlopeIn, maxSlopeDeg) {
             const rasters = await getClientRasters();
-            const { width, height, solar, wind, sMin, sMax, wMin, wMax } = rasters;
-            const wWind = 1.0 - wSolar;
+            const { width, height, solar, wind, dem, slope, sMin, sMax, wMin, wMax } = rasters;
+            const wSlope = slope ? wSlopeIn : 0.0;
+            const wSolar = (1.0 - wSlope) * pSolar;
+            const wWind = (1.0 - wSlope) * (1.0 - pSolar);
             if (lon < BBOX_DEFAULT.min_lon || lon > BBOX_DEFAULT.max_lon || lat < BBOX_DEFAULT.min_lat || lat > BBOX_DEFAULT.max_lat) {
                 return { valid: false, message: "Seçilen nokta Muğla pilot bölgesi sınırları dışındadır.", lat, lon };
             }
@@ -1020,7 +1099,6 @@
                     const smp = bilinearSampleEra5(era5, lat, lon, monthIndex);
                     sv = (baseS / (365.0 * 0.78)) * smp.sRatio;
                     wv = baseW * smp.wRatio;
-                    // Bölgesel ölçekleme için yaklaşık min/max
                     loS = (sMin / (365.0 * 0.78)) * smp.sRatio;
                     hiS = (sMax / (365.0 * 0.78)) * smp.sRatio;
                     loW = wMin * smp.wRatio;
@@ -1033,7 +1111,15 @@
 
             const normS = Math.max(0, Math.min(1, (sv - loS) / Math.max(hiS - loS, 1e-6)));
             const normW = Math.max(0, Math.min(1, (wv - loW) / Math.max(hiW - loW, 1e-6)));
-            const hybrid = (wSolar * normS + wWind * normW) * 100;
+
+            const elevVal = dem && !Number.isNaN(dem[idx]) ? Number(dem[idx].toFixed(1)) : null;
+            const slpVal = slope && !Number.isNaN(slope[idx]) ? Number(slope[idx].toFixed(2)) : null;
+            const slpPct = slpVal !== null ? Number((Math.tan((slpVal * Math.PI) / 180.0) * 100.0).toFixed(1)) : null;
+            const refSlopeMax = (maxSlopeDeg !== null && maxSlopeDeg > 0) ? maxSlopeDeg : 35.0;
+            const normSlp = slpVal !== null ? Math.max(0, Math.min(1, 1.0 - slpVal / refSlopeMax)) : 1.0;
+            const slopeExcluded = (slpVal !== null && maxSlopeDeg !== null && maxSlopeDeg > 0 && slpVal > maxSlopeDeg);
+
+            const hybrid = (wSolar * normS + wWind * normW + wSlope * normSlp) * 100;
             return {
                 valid: true,
                 is_monthly: isMonthly,
@@ -1043,10 +1129,17 @@
                 lon: Number(lon.toFixed(5)),
                 solar_kwh_kwp: Number(sv.toFixed(2)),
                 wind_ms: Number(wv.toFixed(2)),
+                elevation_m: elevVal,
+                slope_deg: slpVal,
+                slope_pct: slpPct,
                 norm_solar_pct: Number((normS * 100).toFixed(1)),
                 norm_wind_pct: Number((normW * 100).toFixed(1)),
-                solar_weight: Number(wSolar.toFixed(2)),
-                wind_weight: Number(wWind.toFixed(2)),
+                norm_slope_pct: Number((normSlp * 100).toFixed(1)),
+                slope_excluded: slopeExcluded,
+                max_slope_deg: maxSlopeDeg,
+                solar_weight: Number(wSolar.toFixed(3)),
+                wind_weight: Number(wWind.toFixed(3)),
+                slope_weight: Number(wSlope.toFixed(3)),
                 hybrid_score: Number(hybrid.toFixed(1))
             };
         }
@@ -1383,8 +1476,10 @@
         });
 
         function previewWeightChange(pctVal) {
-            const sPct = parseInt(pctVal, 10);
-            const wPct = 100 - sPct;
+            const pS = parseInt(pctVal, 10) / 100.0;
+            const rem = 1.0 - currentSlopeWeight;
+            const sPct = Math.round(rem * pS * 100);
+            const wPct = Math.round(rem * (1.0 - pS) * 100);
             document.getElementById('lbl-w-solar').textContent = `☀️ ${sPct}%`;
             document.getElementById('lbl-w-wind').textContent = `💨 ${wPct}%`;
         }
@@ -1398,6 +1493,22 @@
                 updateLegendTitle();
                 runSuitabilityAnalysis();
             }
+        }
+
+        function setSlopeLimit(val) {
+            const num = parseFloat(val);
+            currentMaxSlopeDeg = num > 0 ? num : null;
+            document.getElementById('legend-steep-label').textContent =
+                currentMaxSlopeDeg ? `Koyu Gri: Elenen Dik Arazi (> ${currentMaxSlopeDeg}°)` : 'Eğim Kısıtı Kapalı (Tüm Arazi)';
+            updateLegendTitle();
+            runSuitabilityAnalysis();
+        }
+
+        function setSlopeWeight(val) {
+            currentSlopeWeight = parseFloat(val);
+            previewWeightChange(document.getElementById('weight-slider').value);
+            updateLegendTitle();
+            runSuitabilityAnalysis();
         }
 
         async function populatePeriodDropdown() {
@@ -1440,13 +1551,15 @@
         }
 
         function updateLegendTitle() {
-            const sPct = Math.round(currentSolarWeight * 100);
-            const wPct = 100 - sPct;
+            const rem = 1.0 - currentSlopeWeight;
+            const sPct = Math.round(rem * currentSolarWeight * 100);
+            const wPct = Math.round(rem * (1.0 - currentSolarWeight) * 100);
+            const slPct = Math.round(currentSlopeWeight * 100);
             const tag = currentMonthIndex !== null ? ` • ${era5MonthLabels[currentMonthIndex]}` : '';
             const titles = {
-                solar: `Uygunluk Skoru (Solar${tag})`,
-                wind: `Uygunluk Skoru (Wind${tag})`,
-                hybrid: `Uygunluk Skoru (Hybrid %${sPct}/%${wPct}${tag})`
+                solar: `Uygunluk Skoru (Solar %${100 - slPct} / Eğim %${slPct}${tag})`,
+                wind: `Uygunluk Skoru (Wind %${100 - slPct} / Eğim %${slPct}${tag})`,
+                hybrid: `MCDA (Güneş %${sPct} / Rüzgar %${wPct} / Eğim %${slPct}${tag})`
             };
             document.getElementById('legend-mode-title').textContent = titles[currentMode];
         }
@@ -1503,16 +1616,18 @@
                             mode: currentMode,
                             bbox: currentBBox,
                             solar_weight: currentSolarWeight,
+                            slope_weight: currentSlopeWeight,
+                            max_slope_deg: currentMaxSlopeDeg,
                             month_index: currentMonthIndex
                         })
                     });
                     if (response.ok || response.status === 400) {
                         data = await response.json();
                     } else {
-                        data = await computeSuitabilityClientSide(currentMode, currentBBox, currentSolarWeight, currentMonthIndex);
+                        data = await computeSuitabilityClientSide(currentMode, currentBBox, currentSolarWeight, currentMonthIndex, currentSlopeWeight, currentMaxSlopeDeg);
                     }
                 } catch (_err) {
-                    data = await computeSuitabilityClientSide(currentMode, currentBBox, currentSolarWeight, currentMonthIndex);
+                    data = await computeSuitabilityClientSide(currentMode, currentBBox, currentSolarWeight, currentMonthIndex, currentSlopeWeight, currentMaxSlopeDeg);
                 }
 
                 if (data.error) {
@@ -1545,6 +1660,9 @@
                 const solarUnit = data.solar_unit || 'kWh/kWp';
                 const solarTitle = data.is_monthly ? 'Güneş (ERA5 GHI)' : 'Güneş (PVOUT)';
 
+                const bestElevTxt = best.elevation_m != null ? `${best.elevation_m} m` : '-';
+                const bestSlopeTxt = best.slope_deg != null ? `${best.slope_deg}° (%${best.slope_pct})` : '-';
+
                 optimalMarker = L.marker([best.lat, best.lon], { icon: starIcon, zIndexOffset: 1000 }).addTo(map);
                 optimalMarker.bindPopup(`
                     <div>
@@ -1552,13 +1670,14 @@
                         <div class="popup-row"><span>Koordinat:</span><b>${best.lat.toFixed(4)}°K, ${best.lon.toFixed(4)}°D</b></div>
                         <div class="popup-row"><span>${solarTitle}:</span><b style="color:#fbbf24">${best.solar_kwh_kwp} ${solarUnit}</b></div>
                         <div class="popup-row"><span>Rüzgar (100m):</span><b style="color:#38bdf8">${best.wind_ms} m/s</b></div>
-                        <div class="popup-row"><span>Seçili Mod Skoru:</span><b style="color:#34d399">${best.active_mode_score_0_100} / 100</b></div>
-                        <div class="popup-row"><span>Hibrit Skor (0-1):</span><b>${best.hybrid_score_0_1}</b></div>
+                        <div class="popup-row"><span>Arazi Eğimi / Rakım:</span><b style="color:#c084fc">${bestSlopeTxt} / ${bestElevTxt}</b></div>
+                        <div class="popup-row"><span>MCDA Skoru:</span><b style="color:#34d399">${best.active_mode_score_0_100} / 100</b></div>
                     </div>
                 `);
 
-                const wS = data.solar_weight ?? currentSolarWeight;
-                const wW = data.wind_weight ?? Number((1 - wS).toFixed(2));
+                const wS = data.solar_weight ?? ((1 - currentSlopeWeight) * currentSolarWeight);
+                const wW = data.wind_weight ?? ((1 - currentSlopeWeight) * (1 - currentSolarWeight));
+                const wSl = data.slope_weight ?? currentSlopeWeight;
                 document.getElementById('active-mode-badge').textContent =
                     data.is_monthly ? `${currentMode.toUpperCase()} • ${era5MonthLabels[currentMonthIndex]}` : currentMode.toUpperCase();
 
@@ -1580,8 +1699,18 @@
                             <div class="metric-value" style="color:#38bdf8;">${best.wind_ms}</div>
                             <div class="metric-sub">m/s (Norm: ${best.norm_wind})</div>
                         </div>
+                        <div class="metric-box">
+                            <div class="metric-label">🏔️ Arazi Eğimi (Slope)</div>
+                            <div class="metric-value" style="font-size:14px; color:#c084fc;">${bestSlopeTxt}</div>
+                            <div class="metric-sub">Uygunluk Norm: ${best.norm_slope ?? '-'}</div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-label">⛰️ Rakım (DEM)</div>
+                            <div class="metric-value" style="font-size:14px; color:#e2e8f0;">${bestElevTxt}</div>
+                            <div class="metric-sub">Copernicus 90m DEM</div>
+                        </div>
                         <div class="metric-box full">
-                            <div class="metric-label">Hibrit Skor (${wS.toFixed(2)}×Güneş + ${wW.toFixed(2)}×Rüzgar)</div>
+                            <div class="metric-label">MCDA Hibrit Skor (${wS.toFixed(2)}×Güneş + ${wW.toFixed(2)}×Rüzgar + ${wSl.toFixed(2)}×Eğim)</div>
                             <div class="metric-value" style="color:#34d399;">
                                 ${best.hybrid_score_0_1} <span style="font-size:12px; color:#94a3b8;">(${best.hybrid_score_0_100} / 100)</span>
                             </div>
@@ -1591,7 +1720,7 @@
                         </div>
                     </div>
                     <button class="best-loc-btn" onclick="focusBestLocation()">
-                        🎯 En Uygun Kurulum Noktasına Odaklan & ERA5 Grafiğini Gör
+                        🎯 En Uygun Kurulum Noktasına Odaklan &amp; ERA5 Grafiğini Gör
                     </button>
                 `;
 
@@ -1608,8 +1737,18 @@
                             <div class="metric-value" style="font-size:13px; color:#38bdf8;">${st.wind_min} – ${st.wind_max}</div>
                             <div class="metric-sub">Ort: ${st.wind_mean} m/s</div>
                         </div>
+                        <div class="metric-box">
+                            <div class="metric-label">🏔️ Ortalama Arazi Eğimi</div>
+                            <div class="metric-value" style="font-size:13.5px; color:#c084fc;">${st.slope_mean_deg != null ? st.slope_mean_deg + '°' : '-'}</div>
+                            <div class="metric-sub">Limit: ${currentMaxSlopeDeg ? '≤ ' + currentMaxSlopeDeg + '°' : 'Kapalı'}</div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-label">🚫 Elenen Dik Arazi</div>
+                            <div class="metric-value" style="font-size:13.5px; color:#f87171;">%${st.excluded_steep_pct ?? 0}</div>
+                            <div class="metric-sub">${(st.excluded_steep_pixels ?? 0).toLocaleString('tr-TR')} piksel elendi</div>
+                        </div>
                         <div class="metric-box full">
-                            <div class="metric-label">Geçerli Kara Pikseli Sayısı (${periodLbl})</div>
+                            <div class="metric-label">Kuruluma Uygun Kara Pikseli (${periodLbl})</div>
                             <div class="metric-value" style="font-size:13.5px;">${st.valid_pixels.toLocaleString('tr-TR')} piksel</div>
                         </div>
                     </div>
@@ -1651,14 +1790,15 @@
                 let data = null;
                 try {
                     const mParam = currentMonthIndex !== null ? `&month_index=${currentMonthIndex}` : '';
-                    const res = await fetch(`/api/query_point?lat=${lat}&lon=${lon}&solar_weight=${currentSolarWeight}${mParam}`);
+                    const maxSlParam = currentMaxSlopeDeg !== null ? `&max_slope_deg=${currentMaxSlopeDeg}` : '&max_slope_deg=0';
+                    const res = await fetch(`/api/query_point?lat=${lat}&lon=${lon}&solar_weight=${currentSolarWeight}&slope_weight=${currentSlopeWeight}${maxSlParam}${mParam}`);
                     if (res.ok) {
                         data = await res.json();
                     } else {
-                        data = await queryPointClientSide(lat, lon, currentSolarWeight, currentMonthIndex);
+                        data = await queryPointClientSide(lat, lon, currentSolarWeight, currentMonthIndex, currentSlopeWeight, currentMaxSlopeDeg);
                     }
                 } catch (_err) {
-                    data = await queryPointClientSide(lat, lon, currentSolarWeight, currentMonthIndex);
+                    data = await queryPointClientSide(lat, lon, currentSolarWeight, currentMonthIndex, currentSlopeWeight, currentMaxSlopeDeg);
                 }
 
                 if (queryMarker) map.removeLayer(queryMarker);
@@ -1694,6 +1834,11 @@
                 const ptPeriod = data.period_label || currentPeriodLabel;
                 const ptUnit = data.solar_unit || (data.is_monthly ? 'kWh/m²/gün' : 'kWh/kWp/yıl');
                 const ptSolarTitle = data.is_monthly ? 'Güneş (ERA5 GHI)' : 'Güneş (PVOUT)';
+                const ptElevTxt = data.elevation_m != null ? `${data.elevation_m} m` : '-';
+                const ptSlopeTxt = data.slope_deg != null ? `${data.slope_deg}° (%${data.slope_pct})` : '-';
+                const steepWarnBadge = data.slope_excluded
+                    ? `<div style="margin-top:5px; padding:4px 7px; border-radius:6px; background:rgba(239,68,68,0.2); border:1px solid #ef4444; color:#fca5a5; font-size:11px; font-weight:600;">⚠️ Dik Arazi (${data.slope_deg}° &gt; ${data.max_slope_deg}°) — Kurulum Kısıtı Üstünde!</div>`
+                    : '';
 
                 const popupHtml = `
                     <div>
@@ -1701,7 +1846,9 @@
                         <div class="popup-row"><span>Koordinat:</span><b>${data.lat.toFixed(4)}°K, ${data.lon.toFixed(4)}°D</b></div>
                         <div class="popup-row"><span>${ptSolarTitle}:</span><b style="color:#fbbf24">${data.solar_kwh_kwp} ${ptUnit}</b></div>
                         <div class="popup-row"><span>Rüzgar (100m):</span><b style="color:#38bdf8">${data.wind_ms} m/s</b></div>
-                        <div class="popup-row"><span>Hibrit Skor:</span><b style="color:#34d399">${data.hybrid_score} / 100</b></div>
+                        <div class="popup-row"><span>Eğim / Rakım:</span><b style="color:#c084fc">${ptSlopeTxt} / ${ptElevTxt}</b></div>
+                        <div class="popup-row"><span>MCDA Hibrit Skor:</span><b style="color:#34d399">${data.hybrid_score} / 100</b></div>
+                        ${steepWarnBadge}
                     </div>
                 `;
                 queryMarker.bindPopup(popupHtml).openPopup();
@@ -1711,6 +1858,7 @@
                         <div class="metric-box full">
                             <div class="metric-label">Seçilen Koordinat • ${ptPeriod}</div>
                             <div class="metric-value" style="font-size:13.5px;">${data.lat.toFixed(5)}° K, ${data.lon.toFixed(5)}° D</div>
+                            ${steepWarnBadge}
                         </div>
                         <div class="metric-box">
                             <div class="metric-label">${ptSolarTitle}</div>
@@ -1728,8 +1876,21 @@
                                 <div class="progress-fill" style="width:${data.norm_wind_pct}%; background:#38bdf8;"></div>
                             </div>
                         </div>
+                        <div class="metric-box">
+                            <div class="metric-label">🏔️ Arazi Eğimi (Slope)</div>
+                            <div class="metric-value" style="font-size:14px; color:${data.slope_excluded ? '#f87171' : '#c084fc'};">${ptSlopeTxt}</div>
+                            <div class="metric-sub">Uygunluk (%${data.norm_slope_pct ?? 100})</div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" style="width:${data.norm_slope_pct ?? 100}%; background:#a855f7;"></div>
+                            </div>
+                        </div>
+                        <div class="metric-box">
+                            <div class="metric-label">⛰️ Rakım (DEM)</div>
+                            <div class="metric-value" style="font-size:14px; color:#e2e8f0;">${ptElevTxt}</div>
+                            <div class="metric-sub">Copernicus 90m DEM</div>
+                        </div>
                         <div class="metric-box full">
-                            <div class="metric-label">Ağırlıklı Hibrit Potansiyel Skoru (0 – 100)</div>
+                            <div class="metric-label">3 Kriterli MCDA Hibrit Skoru (0 – 100)</div>
                             <div class="metric-value" style="color:#34d399;">${data.hybrid_score} / 100</div>
                             <div class="progress-bar">
                                 <div class="progress-fill" style="width:${data.hybrid_score}%; background:#10b981;"></div>
@@ -1794,6 +1955,9 @@
                     lon: lastPointQuery.lon,
                     solar: lastPointQuery.solar_kwh_kwp,
                     wind: lastPointQuery.wind_ms,
+                    elevation_m: lastPointQuery.elevation_m,
+                    slope_deg: lastPointQuery.slope_deg,
+                    slope_pct: lastPointQuery.slope_pct,
                     score: lastPointQuery.hybrid_score,
                     solarUnit: lastPointQuery.solar_unit || 'kWh/kWp/yıl'
                 }
@@ -1803,8 +1967,11 @@
                     lon: lastBestLocation ? lastBestLocation.lon : 28.25,
                     solar: lastBestLocation ? lastBestLocation.solar_kwh_kwp : 0,
                     wind: lastBestLocation ? lastBestLocation.wind_ms : 0,
+                    elevation_m: lastBestLocation ? lastBestLocation.elevation_m : null,
+                    slope_deg: lastBestLocation ? lastBestLocation.slope_deg : null,
+                    slope_pct: lastBestLocation ? lastBestLocation.slope_pct : null,
                     score: lastBestLocation ? lastBestLocation.hybrid_score_0_100 : 0,
-                    solarUnit: lastSuitabilityData ? (lastSuitabilityData.solar_unit || 'kWh/kWp') : 'kWh/kWp'
+                    solarUnit: lastSuitabilityData ? (lastSuitabilityData.solar_unit || 'kWh/kWp/yıl') : 'kWh/kWp/yıl'
                 };
 
             const era5Cell = lastEra5Payload ? lastEra5Payload.cell : null;
@@ -1853,8 +2020,11 @@
             rows.push(['Analiz Kapsamı', ctx.area.scopeName]);
             rows.push(['Seçili Dönem', lastSuitabilityData.period_label || currentPeriodLabel]);
             rows.push(['Analiz Modu', currentMode.toUpperCase()]);
-            rows.push(['Güneş / Rüzgar Ağırlığı', `%${Math.round(currentSolarWeight * 100)} / %${Math.round((1 - currentSolarWeight) * 100)}`]);
-            rows.push(['Geçerli Kara Alanı (m²)', Math.round(ctx.area.landAreaM2)]);
+            const remW = 1.0 - currentSlopeWeight;
+            rows.push(['MCDA Ağırlıkları (Güneş / Rüzgar / Eğim)', `%${Math.round(remW * currentSolarWeight * 100)} / %${Math.round(remW * (1 - currentSolarWeight) * 100)} / %${Math.round(currentSlopeWeight * 100)}`]);
+            rows.push(['Maksimum Eğim Kısıtı', currentMaxSlopeDeg ? `<= ${currentMaxSlopeDeg}°` : 'Limitsiz']);
+            rows.push(['Elenen Dik Arazi Oranı (%)', lastSuitabilityData.region_stats.excluded_steep_pct ?? 0]);
+            rows.push(['Uygun Kara Alanı (m²)', Math.round(ctx.area.landAreaM2)]);
             rows.push(['Geçerli Kara Alanı (Hektar)', ctx.area.landAreaHa.toFixed(2)]);
             rows.push(['Geçerli Kara Alanı (km²)', ctx.area.landAreaKm2.toFixed(2)]);
             rows.push(['', '']);
@@ -1862,6 +2032,8 @@
             rows.push(['Enlem / Boylam (EPSG:4326)', `${ctx.targetPoint.lat}, ${ctx.targetPoint.lon}`]);
             rows.push([`Güneş Potansiyeli (${ctx.targetPoint.solarUnit})`, ctx.targetPoint.solar]);
             rows.push(['Rüzgar Hızı 100m (m/s)', ctx.targetPoint.wind]);
+            rows.push(['Arazi Eğimi (° / %)', ctx.targetPoint.slope_deg != null ? `${ctx.targetPoint.slope_deg}° (%${ctx.targetPoint.slope_pct})` : '-']);
+            rows.push(['Rakım (m)', ctx.targetPoint.elevation_m != null ? ctx.targetPoint.elevation_m : '-']);
             rows.push(['Hibrit Uygunluk Skoru (0-100)', ctx.targetPoint.score]);
             rows.push(['Örnek 1 MW GES Tahmini Üretim (MWh/yıl)', ctx.feasibility.annualSolarMWhPerMW]);
             rows.push(['Örnek 1 MW RES Tahmini Üretim (MWh/yıl)', ctx.feasibility.annualWindMWhPerMW]);
@@ -1916,8 +2088,10 @@
             try {
                 const ctx = getActiveReportContext();
                 const st = lastSuitabilityData.region_stats;
-                const sPct = Math.round(currentSolarWeight * 100);
-                const wPct = 100 - sPct;
+                const remPdf = 1.0 - currentSlopeWeight;
+                const sPct = Math.round(remPdf * currentSolarWeight * 100);
+                const wPct = Math.round(remPdf * (1.0 - currentSolarWeight) * 100);
+                const slPct = Math.round(currentSlopeWeight * 100);
                 const periodLbl = lastSuitabilityData.period_label || currentPeriodLabel;
                 const chartImg = era5ChartInstance ? era5ChartInstance.toBase64Image('image/png', 1.0) : null;
                 const s = ctx.era5Cell ? ctx.era5Cell.summary : null;
@@ -1970,7 +2144,8 @@
                         <div style="text-align:right; font-size:9.5px; color:#334155;">
                             <div><b>Tarih:</b> ${new Date().toLocaleDateString('tr-TR')}</div>
                             <div><b>Dönem:</b> ${periodLbl}</div>
-                            <div><b>Mod:</b> ${currentMode.toUpperCase()} (%${sPct} Güneş / %${wPct} Rüzgar)</div>
+                            <div><b>Mod:</b> ${currentMode.toUpperCase()} (%${sPct} Güneş / %${wPct} Rüzgar / %${slPct} Eğim)</div>
+                            <div><b>Eğim Kısıtı:</b> ${currentMaxSlopeDeg ? '≤ ' + currentMaxSlopeDeg + '°' : 'Limitsiz'} (Elenen: %${st.excluded_steep_pct ?? 0})</div>
                         </div>
                     </div>
 
@@ -1988,7 +2163,7 @@
                             <div style="font-size:11px; font-weight:700; color:#0f172a; margin-bottom:5px; text-transform:uppercase;">📍 ${ctx.targetPoint.type}</div>
                             <div style="font-size:10px; margin:2px 0;"><b>Koordinat (EPSG:4326):</b> ${ctx.targetPoint.lat.toFixed(5)}° K, ${ctx.targetPoint.lon.toFixed(5)}° D</div>
                             <div style="font-size:10px; margin:2px 0;"><b>Güneş Potansiyeli:</b> <b style="color:#b45309;">${ctx.targetPoint.solar} ${ctx.targetPoint.solarUnit}</b></div>
-                            <div style="font-size:10px; margin:2px 0;"><b>Rüzgar Hızı (100m):</b> <b style="color:#0369a1;">${ctx.targetPoint.wind} m/s</b></div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Rüzgar Hızı (100m):</b> <b style="color:#0369a1;">${ctx.targetPoint.wind} m/s</b> &nbsp;|&nbsp; <b>Eğim / Rakım:</b> <b style="color:#6d28d9;">${ctx.targetPoint.slope_deg != null ? ctx.targetPoint.slope_deg + '°' : '-'} / ${ctx.targetPoint.elevation_m != null ? ctx.targetPoint.elevation_m + ' m' : '-'}</b></div>
                             <div style="font-size:10px; margin:2px 0;"><b>Hibrit Uygunluk Skoru:</b> <b style="color:#047857;">${ctx.targetPoint.score} / 100</b></div>
                             <div style="font-size:10px; margin:2px 0;"><b>Pearson r / Distance Corr. (dCor):</b> <b>r = ${s ? s.corr_daily : '-'}</b> &nbsp;|&nbsp; <b style="color:#6d28d9;">dCor = ${s && s.dcor_daily !== undefined ? s.dcor_daily : '-'}</b></div>
                         </div>
@@ -2055,6 +2230,7 @@
 
         window.addEventListener('DOMContentLoaded', async () => {
             await populatePeriodDropdown();
+            previewWeightChange(document.getElementById('weight-slider').value);
             updateLegendTitle();
             runSuitabilityAnalysis();
         });
