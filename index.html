@@ -627,10 +627,11 @@
             <!-- 1. ERA5 Zaman Serisi & Doğrulama Kartı -->
             <div class="card">
                 <div class="card-header">
-                    <div class="card-title">📈 ERA5 Zaman Serisi & Doğrulama</div>
+                    <div class="card-title">📈 ERA5 Zaman Serisi &amp; dCor</div>
                     <div class="chart-tabs">
                         <button id="tab-monthly" class="chart-tab active" onclick="setEra5View('monthly')">Aylık</button>
                         <button id="tab-daily" class="chart-tab" onclick="setEra5View('daily')">Günlük</button>
+                        <button id="tab-scatter" class="chart-tab" onclick="setEra5View('scatter')">Dağılım (dCor)</button>
                     </div>
                 </div>
                 <div id="era5-subtitle" class="hint-text" style="font-size:11.5px;">
@@ -1082,6 +1083,7 @@
             currentEra5View = view;
             document.getElementById('tab-monthly').className = 'chart-tab' + (view === 'monthly' ? ' active' : '');
             document.getElementById('tab-daily').className = 'chart-tab' + (view === 'daily' ? ' active' : '');
+            document.getElementById('tab-scatter').className = 'chart-tab' + (view === 'scatter' ? ' active' : '');
             if (lastEra5Payload) {
                 renderEra5Chart(lastEra5Payload, lastEra5Context);
             }
@@ -1094,14 +1096,21 @@
             return { text: 'Eş Zamanlı Artış', color: '#fb923c' };
         }
 
+        function describeDcor(dcor, r) {
+            const nonlinearGap = dcor - Math.abs(r);
+            if (nonlinearGap >= 0.08 && dcor >= 0.22) {
+                return { text: 'Doğrusal Olmayan Bağ Var!', color: '#c084fc' };
+            }
+            if (dcor >= 0.45) return { text: 'Güçlü Bağımlılık', color: '#a78bfa' };
+            if (dcor >= 0.22) return { text: 'Orta Düzey Bağımlılık', color: '#c4b5fd' };
+            return { text: 'Zayıf Bağımlılık (Bağımsız)', color: '#94a3b8' };
+        }
+
         function renderEra5Chart(payload, ctxInfo) {
             const cell = payload.cell;
             const meta = payload.metadata;
             const isDaily = currentEra5View === 'daily';
-
-            const labels = isDaily ? payload.daily_dates : payload.month_labels;
-            const solarSeries = isDaily ? cell.daily_solar : cell.monthly_solar;
-            const windSeries = isDaily ? cell.daily_wind : cell.monthly_wind;
+            const isScatter = currentEra5View === 'scatter';
 
             document.getElementById('era5-subtitle').innerHTML =
                 `<b>${ctxInfo.label}</b> → En yakın ERA5 hücresi: <b>${cell.lat.toFixed(2)}°K, ${cell.lon.toFixed(2)}°D</b> ` +
@@ -1114,84 +1123,160 @@
                 era5ChartInstance.destroy();
             }
 
-            era5ChartInstance = new Chart(ctx, {
-                type: isDaily ? 'line' : 'bar',
-                data: {
-                    labels: labels,
-                    datasets: [
-                        {
-                            type: isDaily ? 'line' : 'bar',
-                            label: 'Güneş (kWh/m²/gün)',
-                            data: solarSeries,
-                            borderColor: '#f59e0b',
-                            backgroundColor: isDaily ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.55)',
-                            borderWidth: isDaily ? 1.6 : 1,
-                            pointRadius: isDaily ? 0 : 2,
-                            fill: isDaily,
-                            yAxisID: 'ySolar',
-                            borderRadius: isDaily ? 0 : 4
-                        },
-                        {
-                            type: 'line',
-                            label: 'Rüzgar 100m (m/s)',
-                            data: windSeries,
-                            borderColor: '#38bdf8',
-                            backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                            borderWidth: 2,
-                            pointRadius: isDaily ? 0 : 3,
-                            tension: 0.25,
-                            yAxisID: 'yWind'
-                        }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    interaction: { mode: 'index', intersect: false },
-                    plugins: {
-                        legend: {
-                            labels: { color: '#cbd5e1', font: { size: 10.5 }, boxWidth: 12 }
-                        }
+            if (isScatter) {
+                // 365 Günü Mevsimlere Göre Renklendirilmiş Scatter Plot (Güneş vs Rüzgar)
+                const seasons = {
+                    winter: { label: '❄️ Kış', data: [], color: 'rgba(56, 189, 248, 0.78)' },
+                    spring: { label: '🌸 İlkbahar', data: [], color: 'rgba(52, 211, 153, 0.78)' },
+                    summer: { label: '☀️ Yaz', data: [], color: 'rgba(251, 191, 36, 0.85)' },
+                    autumn: { label: '🍂 Sonbahar', data: [], color: 'rgba(248, 113, 113, 0.78)' }
+                };
+                payload.daily_dates.forEach((dStr, idx) => {
+                    const month = parseInt(dStr.slice(5, 7), 10);
+                    const pt = { x: cell.daily_solar[idx], y: cell.daily_wind[idx], date: dStr };
+                    if (month === 12 || month === 1 || month === 2) seasons.winter.data.push(pt);
+                    else if (month >= 3 && month <= 5) seasons.spring.data.push(pt);
+                    else if (month >= 6 && month <= 8) seasons.summer.data.push(pt);
+                    else seasons.autumn.data.push(pt);
+                });
+
+                era5ChartInstance = new Chart(ctx, {
+                    type: 'scatter',
+                    data: {
+                        datasets: Object.values(seasons).map(s => ({
+                            label: s.label,
+                            data: s.data,
+                            backgroundColor: s.color,
+                            borderColor: s.color,
+                            pointRadius: 2.6,
+                            pointHoverRadius: 5
+                        }))
                     },
-                    scales: {
-                        x: {
-                            ticks: { color: '#94a3b8', font: { size: 9.5 }, maxTicksLimit: isDaily ? 6 : 12 },
-                            grid: { color: 'rgba(51, 65, 85, 0.35)' }
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                labels: { color: '#cbd5e1', font: { size: 9.5 }, boxWidth: 10, padding: 6 }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: (c) => {
+                                        const p = c.raw;
+                                        return `${p.date}: Güneş ${p.x} kWh/m²/g, Rüzgar ${p.y} m/s`;
+                                    }
+                                }
+                            }
                         },
-                        ySolar: {
-                            type: 'linear',
-                            position: 'left',
-                            title: { display: true, text: 'kWh/m²/gün', color: '#fbbf24', font: { size: 10 } },
-                            ticks: { color: '#fbbf24', font: { size: 9.5 } },
-                            grid: { color: 'rgba(51, 65, 85, 0.35)' }
-                        },
-                        yWind: {
-                            type: 'linear',
-                            position: 'right',
-                            title: { display: true, text: 'm/s', color: '#38bdf8', font: { size: 10 } },
-                            ticks: { color: '#38bdf8', font: { size: 9.5 } },
-                            grid: { drawOnChartArea: false }
+                        scales: {
+                            x: {
+                                type: 'linear',
+                                title: { display: true, text: 'Güneş (kWh/m²/gün)', color: '#fbbf24', font: { size: 10 } },
+                                ticks: { color: '#fbbf24', font: { size: 9.5 } },
+                                grid: { color: 'rgba(51, 65, 85, 0.35)' }
+                            },
+                            y: {
+                                type: 'linear',
+                                title: { display: true, text: 'Rüzgar 100m (m/s)', color: '#38bdf8', font: { size: 10 } },
+                                ticks: { color: '#38bdf8', font: { size: 9.5 } },
+                                grid: { color: 'rgba(51, 65, 85, 0.35)' }
+                            }
                         }
                     }
-                }
-            });
+                });
+            } else {
+                const labels = isDaily ? payload.daily_dates : payload.month_labels;
+                const solarSeries = isDaily ? cell.daily_solar : cell.monthly_solar;
+                const windSeries = isDaily ? cell.daily_wind : cell.monthly_wind;
+
+                era5ChartInstance = new Chart(ctx, {
+                    type: isDaily ? 'line' : 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [
+                            {
+                                type: isDaily ? 'line' : 'bar',
+                                label: 'Güneş (kWh/m²/gün)',
+                                data: solarSeries,
+                                borderColor: '#f59e0b',
+                                backgroundColor: isDaily ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.55)',
+                                borderWidth: isDaily ? 1.6 : 1,
+                                pointRadius: isDaily ? 0 : 2,
+                                fill: isDaily,
+                                yAxisID: 'ySolar',
+                                borderRadius: isDaily ? 0 : 4
+                            },
+                            {
+                                type: 'line',
+                                label: 'Rüzgar 100m (m/s)',
+                                data: windSeries,
+                                borderColor: '#38bdf8',
+                                backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                                borderWidth: 2,
+                                pointRadius: isDaily ? 0 : 3,
+                                tension: 0.25,
+                                yAxisID: 'yWind'
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: {
+                                labels: { color: '#cbd5e1', font: { size: 10.5 }, boxWidth: 12 }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                ticks: { color: '#94a3b8', font: { size: 9.5 }, maxTicksLimit: isDaily ? 6 : 12 },
+                                grid: { color: 'rgba(51, 65, 85, 0.35)' }
+                            },
+                            ySolar: {
+                                type: 'linear',
+                                position: 'left',
+                                title: { display: true, text: 'kWh/m²/gün', color: '#fbbf24', font: { size: 10 } },
+                                ticks: { color: '#fbbf24', font: { size: 9.5 } },
+                                grid: { color: 'rgba(51, 65, 85, 0.35)' }
+                            },
+                            yWind: {
+                                type: 'linear',
+                                position: 'right',
+                                title: { display: true, text: 'm/s', color: '#38bdf8', font: { size: 10 } },
+                                ticks: { color: '#38bdf8', font: { size: 9.5 } },
+                                grid: { drawOnChartArea: false }
+                            }
+                        }
+                    }
+                });
+            }
 
             const s = cell.summary;
             const corrInfo = describeCorrelation(s.corr_daily);
+            const dcorVal = s.dcor_daily !== undefined ? s.dcor_daily : 0;
+            const dcorInfo = describeDcor(dcorVal, s.corr_daily);
             const atlasWindTxt = ctxInfo.atlasWind != null ? `${ctxInfo.atlasWind} m/s` : `${meta.validation.global_atlas_wind_mean_ms} m/s`;
             const atlasSolarTxt = ctxInfo.atlasSolar != null ? `${ctxInfo.atlasSolar} kWh/kWp` : `${meta.validation.global_atlas_solar_pvout_mean} kWh/kWp`;
 
             document.getElementById('era5-metrics-area').innerHTML = `
                 <div class="metric-grid">
                     <div class="metric-box">
-                        <div class="metric-label">ERA5 Dönem Ort. (28km)</div>
-                        <div class="metric-value" style="font-size:13px; color:#fbbf24;">${s.solar_daily_mean_kwh_m2} kWh/m²/g</div>
-                        <div class="metric-sub" style="color:#38bdf8;">Rüzgar: ${s.wind_mean_ms} m/s (Maks: ${s.wind_max_daily_ms})</div>
-                    </div>
-                    <div class="metric-box">
-                        <div class="metric-label">Tamamlayıcılık (Pearson r)</div>
+                        <div class="metric-label">Pearson r (Doğrusal)</div>
                         <div class="metric-value" style="font-size:13.5px; color:${corrInfo.color};">r = ${s.corr_daily}</div>
                         <div class="metric-sub">${corrInfo.text}</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-label">Distance Corr. (Doğrusal Olmayan)</div>
+                        <div class="metric-value" style="font-size:13.5px; color:${dcorInfo.color};">dCor = ${dcorVal}</div>
+                        <div class="metric-sub">${dcorInfo.text}</div>
+                    </div>
+                    <div class="metric-box full">
+                        <div class="metric-label">ERA5 Dönem Ort. (0.25° Grid)</div>
+                        <div class="metric-value" style="font-size:13px; color:#fbbf24;">
+                            ${s.solar_daily_mean_kwh_m2} kWh/m²/gün
+                            <span style="color:#38bdf8; margin-left:8px;">• Rüzgar: ${s.wind_mean_ms} m/s (Maks: ${s.wind_max_daily_ms})</span>
+                        </div>
                     </div>
                 </div>
                 <div class="validation-strip">
@@ -1782,6 +1867,10 @@
             rows.push(['Örnek 1 MW RES Tahmini Üretim (MWh/yıl)', ctx.feasibility.annualWindMWhPerMW]);
             rows.push(['Toplam 2 MW Hibrit Üretim (MWh/yıl)', ctx.feasibility.totalHybridMWh]);
             rows.push(['Tahmini CO2 Tasarrufu (ton/yıl)', ctx.feasibility.co2SavedTons]);
+            if (ctx.era5Cell) {
+                rows.push(['Pearson Korelasyon (r — Doğrusal)', ctx.era5Cell.summary.corr_daily]);
+                rows.push(['Distance Correlation (dCor — Doğrusal Olmayan)', ctx.era5Cell.summary.dcor_daily ?? '-']);
+            }
 
             if (ctx.era5Cell && lastEra5Payload) {
                 rows.push(['', '']);
@@ -1901,7 +1990,7 @@
                             <div style="font-size:10px; margin:2px 0;"><b>Güneş Potansiyeli:</b> <b style="color:#b45309;">${ctx.targetPoint.solar} ${ctx.targetPoint.solarUnit}</b></div>
                             <div style="font-size:10px; margin:2px 0;"><b>Rüzgar Hızı (100m):</b> <b style="color:#0369a1;">${ctx.targetPoint.wind} m/s</b></div>
                             <div style="font-size:10px; margin:2px 0;"><b>Hibrit Uygunluk Skoru:</b> <b style="color:#047857;">${ctx.targetPoint.score} / 100</b></div>
-                            <div style="font-size:10px; margin:2px 0;"><b>ERA5 Tamamlayıcılık (r):</b> <b>${s ? s.corr_daily : '-'}</b> (${corrInfo.text})</div>
+                            <div style="font-size:10px; margin:2px 0;"><b>Pearson r / Distance Corr. (dCor):</b> <b>r = ${s ? s.corr_daily : '-'}</b> &nbsp;|&nbsp; <b style="color:#6d28d9;">dCor = ${s && s.dcor_daily !== undefined ? s.dcor_daily : '-'}</b></div>
                         </div>
                     </div>
 

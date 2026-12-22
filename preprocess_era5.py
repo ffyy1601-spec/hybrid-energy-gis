@@ -89,6 +89,36 @@ def discover_era5_datasets(base_dir: str):
     return ds_merged, time_dim
 
 
+def distance_correlation(x: np.ndarray, y: np.ndarray) -> float:
+    """
+    Székely, Rizzo & Bakirov (2007) Distance Correlation (dCor) hesabı [0, 1].
+    Hem doğrusal hem de doğrusal olmayan (non-linear) istatistiksel bağımlılıkları yakalar.
+    """
+    x = np.asarray(x, dtype=np.float64).ravel()
+    y = np.asarray(y, dtype=np.float64).ravel()
+    valid = (~np.isnan(x)) & (~np.isnan(y))
+    x, y = x[valid], y[valid]
+    n = x.size
+    if n < 4:
+        return 0.0
+
+    a = np.abs(x[:, None] - x[None, :])
+    b = np.abs(y[:, None] - y[None, :])
+
+    A = a - a.mean(axis=0, keepdims=True) - a.mean(axis=1, keepdims=True) + a.mean()
+    B = b - b.mean(axis=0, keepdims=True) - b.mean(axis=1, keepdims=True) + b.mean()
+
+    dcov2_xy = float(np.mean(A * B))
+    dcov2_xx = float(np.mean(A * A))
+    dcov2_yy = float(np.mean(B * B))
+
+    if dcov2_xx <= 1e-12 or dcov2_yy <= 1e-12 or dcov2_xy <= 0.0:
+        return 0.0
+
+    dcor_val = np.sqrt(dcov2_xy / np.sqrt(dcov2_xx * dcov2_yy))
+    return float(np.clip(dcor_val, 0.0, 1.0))
+
+
 def main():
     print("ERA5 NetCDF dosyaları taranıyor ve birleştiriliyor...")
     ds, time_dim = discover_era5_datasets(ERA5_DIR)
@@ -117,6 +147,7 @@ def main():
 
     cells = {}
     all_corrs = []
+    all_dcors = []
 
     for i, lat in enumerate(lats):
         for j, lon in enumerate(lons):
@@ -125,7 +156,7 @@ def main():
             m_sol = monthly_solar.values[:, i, j].astype(float)
             m_win = monthly_wind.values[:, i, j].astype(float)
 
-            # Pearson korelasyon katsayısı (Tamamlayıcılık / Complementarity)
+            # Pearson korelasyon katsayısı (Doğrusal ilişki: -1 ile +1 arası)
             valid = (~np.isnan(d_sol)) & (~np.isnan(d_win))
             if np.sum(valid) > 5 and np.std(d_sol[valid]) > 0 and np.std(d_win[valid]) > 0:
                 corr_daily = float(np.corrcoef(d_sol[valid], d_win[valid])[0, 1])
@@ -138,7 +169,12 @@ def main():
             else:
                 corr_monthly = corr_daily
 
+            # Distance Correlation (dCor: Doğrusal + Doğrusal Olmayan bağımlılık: 0 ile 1 arası)
+            dcor_daily = distance_correlation(d_sol, d_win)
+            dcor_monthly = distance_correlation(m_sol, m_win)
+
             all_corrs.append(corr_daily)
+            all_dcors.append(dcor_daily)
 
             sol_daily_mean = float(np.nanmean(d_sol))
             win_mean = float(np.nanmean(d_win))
@@ -163,6 +199,8 @@ def main():
                     "wind_max_daily_ms": round(float(np.nanmax(d_win)), 2),
                     "corr_daily": round(corr_daily, 3),
                     "corr_monthly": round(corr_monthly, 3),
+                    "dcor_daily": round(dcor_daily, 3),
+                    "dcor_monthly": round(dcor_monthly, 3),
                 },
             }
 
@@ -193,6 +231,7 @@ def main():
             "num_days": len(daily_dates),
             "num_months": len(month_labels),
             "mean_daily_correlation": round(float(np.mean(all_corrs)), 3),
+            "mean_daily_dcor": round(float(np.mean(all_dcors)), 3),
             "validation": validation,
         },
         "lats": lats,
@@ -211,7 +250,8 @@ def main():
     print(f"Tarih Aralığı: {daily_dates[0]} -> {daily_dates[-1]} ({len(daily_dates)} gün, {len(month_labels)} ay)")
     print(f"ERA5 100m Rüzgar Ort: {validation['era5_wind_mean_ms']} m/s | Global Wind Atlas Ort: {validation.get('global_atlas_wind_mean_ms', '-')} m/s")
     print(f"ERA5 Günlük Güneş Ort: {validation['era5_solar_daily_mean_kwh_m2']} kWh/m²/gün (Tahmini PVOUT: {validation['era5_solar_est_pvout_mean']} kWh/kWp)")
-    print(f"Muğla Ortalama Günlük Korelasyon (r): {output['metadata']['mean_daily_correlation']}")
+    print(f"Muğla Ortalama Günlük Pearson Korelasyon (r): {output['metadata']['mean_daily_correlation']}")
+    print(f"Muğla Ortalama Günlük Distance Correlation (dCor): {output['metadata']['mean_daily_dcor']}")
 
 
 if __name__ == "__main__":
