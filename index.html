@@ -578,11 +578,11 @@
             <button id="btn-wind" class="mode-btn" onclick="setMode('wind')">💨 Wind</button>
             <button id="btn-hybrid" class="mode-btn active-hybrid" onclick="setMode('hybrid')">⚡ Hybrid</button>
 
-            <div class="slider-group" title="Hibrit Mod için Güneş / Rüzgar Oranı">
-                <span class="weight-label" style="color:#fbbf24;" id="lbl-w-solar">☀️ 35%</span>
+            <div class="slider-group" title="Santral Kurulum Oranı: Güneş (%) / Rüzgar (%)">
+                <span class="weight-label" style="color:#fbbf24;" id="lbl-w-solar">☀️ 50%</span>
                 <input id="weight-slider" type="range" min="0" max="100" step="5" value="50"
                        oninput="previewWeightChange(this.value)" onchange="applyWeightChange(this.value)" />
-                <span class="weight-label" style="color:#38bdf8;" id="lbl-w-wind">💨 35%</span>
+                <span class="weight-label" style="color:#38bdf8;" id="lbl-w-wind">💨 50%</span>
             </div>
 
             <button id="btn-draw-box" class="action-btn" onclick="startRectangleDraw()">📐 Alan Seç</button>
@@ -1468,10 +1468,8 @@
         });
 
         function previewWeightChange(pctVal) {
-            const pS = parseInt(pctVal, 10) / 100.0;
-            const rem = Math.max(0, 1.0 - currentSlopeWeight - currentCompWeight);
-            const sPct = Math.round(rem * pS * 100);
-            const wPct = Math.round(rem * (1.0 - pS) * 100);
+            const sPct = parseInt(pctVal, 10);
+            const wPct = 100 - sPct;
             document.getElementById('lbl-w-solar').textContent = `☀️ ${sPct}%`;
             document.getElementById('lbl-w-wind').textContent = `💨 ${wPct}%`;
         }
