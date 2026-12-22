@@ -585,21 +585,6 @@
                 <span class="weight-label" style="color:#38bdf8;" id="lbl-w-wind">💨 35%</span>
             </div>
 
-            <select id="slope-weight-select" class="period-select" style="border-color:#c084fc; color:#f3e8ff;" onchange="setSlopeWeight(this.value)" title="Eğim kriterinin 4-Kriter MCDA formülündeki ağırlığı">
-                <option value="0.15" selected>⚖️ Eğim %15</option>
-                <option value="0.00">⚖️ Eğim %0</option>
-                <option value="0.10">⚖️ Eğim %10</option>
-                <option value="0.20">⚖️ Eğim %20</option>
-                <option value="0.30">⚖️ Eğim %30</option>
-            </select>
-
-            <select id="comp-weight-select" class="period-select" style="border-color:#34d399; color:#d1fae5;" onchange="setCompWeight(this.value)" title="Güneş-Rüzgar Tamamlayıcılık (1-r)/2 ağırlığı">
-                <option value="0.15" selected>🔗 Tamam. %15</option>
-                <option value="0.00">🔗 Tamam. %0</option>
-                <option value="0.10">🔗 Tamam. %10</option>
-                <option value="0.20">🔗 Tamam. %20</option>
-            </select>
-
             <button id="btn-draw-box" class="action-btn" onclick="startRectangleDraw()">📐 Alan Seç</button>
             <button id="btn-reset-area" class="action-btn" onclick="resetToFullMugla()">🔄 Tüm Muğla</button>
             <button id="btn-export-pdf" class="export-btn pdf-btn" onclick="downloadPdfReport()" title="Tek Sayfalık Fizibilite Raporu (PDF)">📄 PDF Rapor</button>
@@ -663,6 +648,21 @@
                 <div class="card-header">
                     <div class="card-title">⭐ En Uygun Kurulum Noktası</div>
                     <span id="active-mode-badge" class="badge">HYBRID</span>
+                </div>
+                <div style="display:flex; gap:6px; margin-bottom:8px;">
+                    <select id="slope-weight-select" class="period-select" style="flex:1; border-color:#475569; color:#e2e8f0; font-size:11px; padding:4px 7px;" onchange="setSlopeWeight(this.value)" title="Eğim kriterinin MCDA ağırlığı">
+                        <option value="0.15" selected>⚖️ Eğim Payı: %15</option>
+                        <option value="0.00">⚖️ Eğim Payı: %0</option>
+                        <option value="0.10">⚖️ Eğim Payı: %10</option>
+                        <option value="0.20">⚖️ Eğim Payı: %20</option>
+                        <option value="0.30">⚖️ Eğim Payı: %30</option>
+                    </select>
+                    <select id="comp-weight-select" class="period-select" style="flex:1; border-color:#475569; color:#e2e8f0; font-size:11px; padding:4px 7px;" onchange="setCompWeight(this.value)" title="Tamamlayıcılık (1-r)/2 ağırlığı">
+                        <option value="0.15" selected>🔗 Tamam. Payı: %15</option>
+                        <option value="0.00">🔗 Tamam. Payı: %0</option>
+                        <option value="0.10">🔗 Tamam. Payı: %10</option>
+                        <option value="0.20">🔗 Tamam. Payı: %20</option>
+                    </select>
                 </div>
                 <div id="best-location-content">
                     <p class="hint-text">Analiz yükleniyor...</p>
@@ -1540,17 +1540,25 @@
             runSuitabilityAnalysis();
         }
 
+        function getSlopeStatus(slopeDeg) {
+            if (slopeDeg === null || slopeDeg === undefined || Number.isNaN(slopeDeg)) {
+                return { icon: '', label: 'Veri Yok', color: '#94a3b8', bg: 'rgba(148,163,184,0.12)', border: '#475569' };
+            }
+            if (slopeDeg > 18.0) {
+                return { icon: '❗', label: 'Yüksek Eğim (Dik)', color: '#f87171', bg: 'rgba(239,68,68,0.16)', border: '#ef4444' };
+            }
+            if (slopeDeg > 10.0) {
+                return { icon: '⚠️', label: 'Orta-Yüksek Eğim', color: '#fbbf24', bg: 'rgba(245,158,11,0.16)', border: '#f59e0b' };
+            }
+            return { icon: '✅', label: 'Uygun Eğim', color: '#34d399', bg: 'rgba(16,185,129,0.15)', border: '#10b981' };
+        }
+
         function updateLegendTitle() {
-            const rem = Math.max(0, 1.0 - currentSlopeWeight - currentCompWeight);
-            const sPct = Math.round(rem * currentSolarWeight * 100);
-            const wPct = Math.round(rem * (1.0 - currentSolarWeight) * 100);
-            const slPct = Math.round(currentSlopeWeight * 100);
-            const cPct = Math.round(currentCompWeight * 100);
             const tag = currentMonthIndex !== null ? ` • ${era5MonthLabels[currentMonthIndex]}` : '';
             const titles = {
-                solar: `Uygunluk (Solar %${100 - slPct} / Eğim %${slPct}${tag})`,
-                wind: `Uygunluk (Wind %${100 - slPct} / Eğim %${slPct}${tag})`,
-                hybrid: `4-Kriter MCDA (G %${sPct} / R %${wPct} / E %${slPct} / T %${cPct}${tag})`
+                solar: `Uygunluk Skoru (Solar Mode${tag})`,
+                wind: `Uygunluk Skoru (Wind Mode${tag})`,
+                hybrid: `Uygunluk Skoru (Hybrid Mode${tag})`
             };
             document.getElementById('legend-mode-title').textContent = titles[currentMode];
         }
@@ -1653,6 +1661,7 @@
 
                 const bestElevTxt = best.elevation_m != null ? `${best.elevation_m} m` : '-';
                 const bestSlopeTxt = best.slope_deg != null ? `${best.slope_deg}° (%${best.slope_pct})` : '-';
+                const bestSlSt = getSlopeStatus(best.slope_deg);
 
                 optimalMarker = L.marker([best.lat, best.lon], { icon: starIcon, zIndexOffset: 1000 }).addTo(map);
                 optimalMarker.bindPopup(`
@@ -1661,7 +1670,8 @@
                         <div class="popup-row"><span>Koordinat:</span><b>${best.lat.toFixed(4)}°K, ${best.lon.toFixed(4)}°D</b></div>
                         <div class="popup-row"><span>${solarTitle}:</span><b style="color:#fbbf24">${best.solar_kwh_kwp} ${solarUnit}</b></div>
                         <div class="popup-row"><span>Rüzgar (100m):</span><b style="color:#38bdf8">${best.wind_ms} m/s</b></div>
-                        <div class="popup-row"><span>Arazi Eğimi / Rakım:</span><b style="color:#c084fc">${bestSlopeTxt} / ${bestElevTxt}</b></div>
+                        <div class="popup-row"><span>Arazi Eğimi:</span><b style="color:${bestSlSt.color}">${bestSlSt.icon} ${bestSlopeTxt}</b></div>
+                        <div class="popup-row"><span>Rakım:</span><b>${bestElevTxt}</b></div>
                         <div class="popup-row"><span>MCDA Skoru:</span><b style="color:#34d399">${best.active_mode_score_0_100} / 100</b></div>
                     </div>
                 `);
@@ -1693,9 +1703,9 @@
                             <div class="metric-sub">m/s (Norm: ${best.norm_wind})</div>
                         </div>
                         <div class="metric-box">
-                            <div class="metric-label">🏔️ Arazi Eğimi (Slope)</div>
-                            <div class="metric-value" style="font-size:14px; color:#c084fc;">${bestSlopeTxt}</div>
-                            <div class="metric-sub">Uygunluk Norm: ${best.norm_slope ?? '-'}</div>
+                            <div class="metric-label">🏔️ Arazi Eğimi</div>
+                            <div class="metric-value" style="font-size:14px; color:${bestSlSt.color};">${bestSlSt.icon} ${bestSlopeTxt}</div>
+                            <div class="metric-sub" style="color:${bestSlSt.color};">${bestSlSt.label}</div>
                         </div>
                         <div class="metric-box">
                             <div class="metric-label">⛰️ Rakım / 🔗 Tamam.</div>
@@ -1828,6 +1838,7 @@
                 const ptSolarTitle = data.is_monthly ? 'Güneş (ERA5 GHI)' : 'Güneş (PVOUT)';
                 const ptElevTxt = data.elevation_m != null ? `${data.elevation_m} m` : '-';
                 const ptSlopeTxt = data.slope_deg != null ? `${data.slope_deg}° (%${data.slope_pct})` : '-';
+                const ptSlSt = getSlopeStatus(data.slope_deg);
 
                 const popupHtml = `
                     <div>
@@ -1835,7 +1846,8 @@
                         <div class="popup-row"><span>Koordinat:</span><b>${data.lat.toFixed(4)}°K, ${data.lon.toFixed(4)}°D</b></div>
                         <div class="popup-row"><span>${ptSolarTitle}:</span><b style="color:#fbbf24">${data.solar_kwh_kwp} ${ptUnit}</b></div>
                         <div class="popup-row"><span>Rüzgar (100m):</span><b style="color:#38bdf8">${data.wind_ms} m/s</b></div>
-                        <div class="popup-row"><span>Eğim / Rakım:</span><b style="color:#c084fc">${ptSlopeTxt} / ${ptElevTxt}</b></div>
+                        <div class="popup-row"><span>Arazi Eğimi:</span><b style="color:${ptSlSt.color}">${ptSlSt.icon} ${ptSlopeTxt} (${ptSlSt.label})</b></div>
+                        <div class="popup-row"><span>Rakım / Tamam.:</span><b>${ptElevTxt} / %${data.norm_comp_pct ?? 50}</b></div>
                         <div class="popup-row"><span>MCDA Hibrit Skor:</span><b style="color:#34d399">${data.hybrid_score} / 100</b></div>
                     </div>
                 `;
@@ -1863,12 +1875,12 @@
                                 <div class="progress-fill" style="width:${data.norm_wind_pct}%; background:#38bdf8;"></div>
                             </div>
                         </div>
-                        <div class="metric-box">
-                            <div class="metric-label">🏔️ Arazi Eğimi (Slope)</div>
-                            <div class="metric-value" style="font-size:14px; color:#c084fc;">${ptSlopeTxt}</div>
-                            <div class="metric-sub">Uygunluk (%${data.norm_slope_pct ?? 100})</div>
+                        <div class="metric-box" style="border-color:${ptSlSt.border}; background:${ptSlSt.bg};">
+                            <div class="metric-label">🏔️ Arazi Eğimi</div>
+                            <div class="metric-value" style="font-size:14px; color:${ptSlSt.color};">${ptSlSt.icon} ${ptSlopeTxt}</div>
+                            <div class="metric-sub" style="color:${ptSlSt.color}; font-weight:600;">${ptSlSt.label}</div>
                             <div class="progress-bar">
-                                <div class="progress-fill" style="width:${data.norm_slope_pct ?? 100}%; background:#a855f7;"></div>
+                                <div class="progress-fill" style="width:${data.norm_slope_pct ?? 100}%; background:${ptSlSt.color};"></div>
                             </div>
                         </div>
                         <div class="metric-box">
