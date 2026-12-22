@@ -279,21 +279,9 @@ def parse_comp_weight(raw_val) -> float:
     return float(np.clip(w, 0.0, 0.40))
 
 
-def parse_max_slope(raw_val):
-    """Maksimum izin verilen eğim açısını (derece) çözer; <=0 veya None ise limit kapalıdır."""
-    if raw_val is None or raw_val == "" or str(raw_val).lower() in ("none", "off", "0"):
-        return None
-    try:
-        v = float(raw_val)
-        return v if v > 0 else None
-    except (TypeError, ValueError):
-        return 15.0
-
-
-def compute_slope_norm(slope_arr, max_slope_deg):
-    """Eğim uygunluk skoru [0, 1]: 0° düz arazi = 1.0 (en iyi), eğim arttıkça 0'a iner."""
-    ref_max = float(max_slope_deg) if (max_slope_deg is not None and max_slope_deg > 0) else 35.0
-    return np.clip(1.0 - (slope_arr / max(ref_max, 1e-6)), 0.0, 1.0)
+def compute_slope_norm(slope_arr):
+    """Eğim uygunluk skoru [0, 1]: 0° düz arazi = 1.0 (en iyi), 35° ve üzeri = 0.0."""
+    return np.clip(1.0 - (slope_arr / 35.0), 0.0, 1.0)
 
 
 @app.route("/")
@@ -363,7 +351,6 @@ def query_point():
         p_solar = parse_solar_weight(payload.get("solar_weight", 0.5))
         w_slope = parse_slope_weight(payload.get("slope_weight", 0.15))
         w_comp = parse_comp_weight(payload.get("comp_weight", 0.15))
-        max_slope_deg = parse_max_slope(payload.get("max_slope_deg", 15.0))
         month_index = payload.get("month_index", None)
     else:
         lat = request.args.get("lat", type=float)
@@ -371,7 +358,6 @@ def query_point():
         p_solar = parse_solar_weight(request.args.get("solar_weight", 0.5))
         w_slope = parse_slope_weight(request.args.get("slope_weight", 0.15))
         w_comp = parse_comp_weight(request.args.get("comp_weight", 0.15))
-        max_slope_deg = parse_max_slope(request.args.get("max_slope_deg", 15.0))
         month_index = request.args.get("month_index", default=None, type=int)
 
     if DATA["slope"] is None:
@@ -458,7 +444,6 @@ def query_point():
     slope_deg_val = None
     slope_pct_val = None
     norm_slope = 1.0
-    slope_excluded = False
 
     if DATA["dem"] is not None and DATA["slope"] is not None:
         raw_elev = float(DATA["dem"][row_idx, col_idx])
@@ -468,9 +453,7 @@ def query_point():
         if not np.isnan(raw_slp):
             slope_deg_val = round(raw_slp, 2)
             slope_pct_val = round(float(np.tan(np.deg2rad(raw_slp)) * 100.0), 1)
-            norm_slope = float(compute_slope_norm(raw_slp, max_slope_deg))
-            if max_slope_deg is not None and raw_slp > max_slope_deg:
-                slope_excluded = True
+            norm_slope = float(compute_slope_norm(raw_slp))
 
     norm_comp = 0.5
     if comp_grid is not None:
@@ -502,8 +485,6 @@ def query_point():
             "norm_wind_pct": round(norm_wind * 100.0, 1),
             "norm_slope_pct": round(norm_slope * 100.0, 1),
             "norm_comp_pct": round(norm_comp * 100.0, 1),
-            "slope_excluded": slope_excluded,
-            "max_slope_deg": max_slope_deg,
             "solar_weight": round(w_solar, 3),
             "wind_weight": round(w_wind, 3),
             "slope_weight": round(w_slope, 3),
@@ -530,7 +511,6 @@ def suitability():
     p_solar = parse_solar_weight(payload.get("solar_weight", 0.5))
     w_slope = parse_slope_weight(payload.get("slope_weight", 0.15))
     w_comp = parse_comp_weight(payload.get("comp_weight", 0.15))
-    max_slope_deg = parse_max_slope(payload.get("max_slope_deg", 15.0))
     if DATA["slope"] is None:
         w_slope = 0.0
     comp_grid = get_era5_comp_grid()
@@ -606,8 +586,8 @@ def suitability():
     sub_dem = DATA["dem"][row_start:row_stop, col_start:col_stop].copy() if DATA["dem"] is not None else None
     sub_slope = DATA["slope"][row_start:row_stop, col_start:col_stop].copy() if DATA["slope"] is not None else None
 
-    land_mask = (~np.isnan(sub_solar)) & (~np.isnan(sub_wind))
-    if not np.any(land_mask):
+    valid_mask = (~np.isnan(sub_solar)) & (~np.isnan(sub_wind))
+    if not np.any(valid_mask):
         return (
             jsonify(
                 {
@@ -617,31 +597,11 @@ def suitability():
             400,
         )
 
-    # Eğim kısıtı (Hard Exclusion): max_slope_deg üzerindeki dik yamaçları ele
-    steep_mask = np.zeros_like(land_mask, dtype=bool)
-    if sub_slope is not None and max_slope_deg is not None:
-        steep_mask = land_mask & (~np.isnan(sub_slope)) & (sub_slope > max_slope_deg)
-
-    valid_mask = land_mask & (~steep_mask)
-    if not np.any(valid_mask):
-        return (
-            jsonify(
-                {
-                    "error": f"Seçilen alandaki tüm araziler maksimum eğim sınırının ({max_slope_deg}°) üzerinde! Eğim limitini yükseltin."
-                }
-            ),
-            400,
-        )
-
-    # Sadece uygun (dik olmayan) kara pikselleri üzerinde normalize et
-    sub_solar_ok = np.where(valid_mask, sub_solar, np.nan)
-    sub_wind_ok = np.where(valid_mask, sub_wind, np.nan)
-
-    norm_solar = min_max_normalize(sub_solar_ok)
-    norm_wind = min_max_normalize(sub_wind_ok)
+    norm_solar = min_max_normalize(sub_solar)
+    norm_wind = min_max_normalize(sub_wind)
 
     if sub_slope is not None:
-        norm_slope = np.where(valid_mask, compute_slope_norm(np.nan_to_num(sub_slope, nan=0.0), max_slope_deg), np.nan)
+        norm_slope = np.where(valid_mask, compute_slope_norm(np.nan_to_num(sub_slope, nan=0.0)), np.nan)
     else:
         norm_slope = np.where(valid_mask, 1.0, np.nan)
 
@@ -695,23 +655,16 @@ def suitability():
 
     safe_grid = np.nan_to_num(active_grid, nan=0.0)
     rgba = (SUITABILITY_CMAP(np.clip(safe_grid, 0.0, 1.0)) * 255).astype(np.uint8)
-    rgba[~land_mask, 3] = 0                    # Deniz tamamen şeffaf
-    rgba[valid_mask, 3] = 210                  # Uygun kara yarı saydam renkli
-    # Elenen dik yamaçları koyu kurşun gri olarak görsel maskele
-    rgba[steep_mask, 0] = 30
-    rgba[steep_mask, 1] = 41
-    rgba[steep_mask, 2] = 59
-    rgba[steep_mask, 3] = 145
+    rgba[~valid_mask, 3] = 0
+    rgba[valid_mask, 3] = 210
 
     img = Image.fromarray(rgba, mode="RGBA")
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
     b64_png = base64.b64encode(buf.getvalue()).decode("ascii")
 
-    total_land_px = int(np.sum(land_mask))
-    excluded_px = int(np.sum(steep_mask))
-    excluded_pct = round((excluded_px / max(total_land_px, 1)) * 100.0, 1)
-    slope_mean_val = round(float(np.nanmean(sub_slope[land_mask])), 2) if sub_slope is not None else None
+    slope_mean_val = round(float(np.nanmean(sub_slope[valid_mask])), 2) if sub_slope is not None else None
+    elev_mean_val = round(float(np.nanmean(sub_dem[valid_mask])), 1) if sub_dem is not None else None
 
     return jsonify(
         {
@@ -724,7 +677,6 @@ def suitability():
             "wind_weight": round(w_wind, 3),
             "slope_weight": round(w_slope, 3),
             "comp_weight": round(w_comp, 3),
-            "max_slope_deg": max_slope_deg,
             "image_data_url": f"data:image/png;base64,{b64_png}",
             "overlay_bounds": [[float(south), float(west)], [float(north), float(east)]],
             "best_location": {
@@ -745,16 +697,14 @@ def suitability():
             },
             "region_stats": {
                 "valid_pixels": int(np.sum(valid_mask)),
-                "total_land_pixels": total_land_px,
-                "excluded_steep_pixels": excluded_px,
-                "excluded_steep_pct": excluded_pct,
                 "slope_mean_deg": slope_mean_val,
-                "solar_min": round(float(np.nanmin(sub_solar_ok)), 2),
-                "solar_max": round(float(np.nanmax(sub_solar_ok)), 2),
-                "solar_mean": round(float(np.nanmean(sub_solar_ok)), 2),
-                "wind_min": round(float(np.nanmin(sub_wind_ok)), 2),
-                "wind_max": round(float(np.nanmax(sub_wind_ok)), 2),
-                "wind_mean": round(float(np.nanmean(sub_wind_ok)), 2),
+                "elev_mean_m": elev_mean_val,
+                "solar_min": round(float(np.nanmin(sub_solar)), 2),
+                "solar_max": round(float(np.nanmax(sub_solar)), 2),
+                "solar_mean": round(float(np.nanmean(sub_solar)), 2),
+                "wind_min": round(float(np.nanmin(sub_wind)), 2),
+                "wind_max": round(float(np.nanmax(sub_wind)), 2),
+                "wind_mean": round(float(np.nanmean(sub_wind)), 2),
             },
         }
     )
