@@ -107,6 +107,57 @@ def load_era5():
 DATA = load_datasets()
 ERA5_DATA = load_era5()
 ERA5_MONTHLY_GRIDS = {}
+ERA5_COMP_GRID = None
+
+
+def get_era5_comp_grid():
+    """
+    ERA5 88 hücresindeki günlük Pearson r değerinden Tamamlayıcılık matrisini
+    Comp = (1 - r) / 2 [0, 1] hesaplar ve bilinear enterpolasyonla 560x920
+    Muğla kara ızgarasına hizalayıp önbelleğe alır.
+    """
+    global ERA5_COMP_GRID
+    if ERA5_COMP_GRID is not None:
+        return ERA5_COMP_GRID
+    if ERA5_DATA is None:
+        return None
+
+    lats = ERA5_DATA["lats"]
+    lons = ERA5_DATA["lons"]
+    n_lat, n_lon = len(lats), len(lons)
+
+    comp_coarse = np.full((n_lat, n_lon), 0.5, dtype=np.float32)
+    for i in range(n_lat):
+        for j in range(n_lon):
+            r_val = float(ERA5_DATA["cells"][f"{i}_{j}"]["summary"]["corr_daily"])
+            comp_coarse[i, j] = np.clip((1.0 - r_val) / 2.0, 0.0, 1.0)
+
+    step_lat = abs(lats[1] - lats[0]) if n_lat > 1 else 0.25
+    step_lon = abs(lons[1] - lons[0]) if n_lon > 1 else 0.25
+    src_transform = transform_from_bounds(
+        min(lons) - step_lon / 2.0,
+        min(lats) - step_lat / 2.0,
+        max(lons) + step_lon / 2.0,
+        max(lats) + step_lat / 2.0,
+        n_lon,
+        n_lat,
+    )
+
+    h, w = DATA["shape"]
+    comp_fine = np.full((h, w), 0.5, dtype=np.float32)
+    reproject(
+        source=comp_coarse,
+        destination=comp_fine,
+        src_transform=src_transform,
+        src_crs="EPSG:4326",
+        dst_transform=DATA["transform"],
+        dst_crs="EPSG:4326",
+        resampling=Resampling.bilinear,
+    )
+    sea_mask = np.isnan(DATA["solar"]) | np.isnan(DATA["wind"])
+    comp_fine[sea_mask] = np.nan
+    ERA5_COMP_GRID = np.where(np.isnan(comp_fine), np.nan, np.clip(comp_fine, 0.0, 1.0))
+    return ERA5_COMP_GRID
 
 
 def get_era5_monthly_grids(month_index: int):
@@ -211,12 +262,21 @@ def parse_solar_weight(raw_val) -> float:
 
 
 def parse_slope_weight(raw_val) -> float:
-    """Eğim ağırlığını [0.0, 0.5] aralığında güvenli float'a çevirir (varsayılan 0.20 = %20)."""
+    """Eğim ağırlığını [0.0, 0.5] aralığında güvenli float'a çevirir (varsayılan 0.15 = %15)."""
     try:
         w = float(raw_val)
     except (TypeError, ValueError):
-        w = 0.20
+        w = 0.15
     return float(np.clip(w, 0.0, 0.50))
+
+
+def parse_comp_weight(raw_val) -> float:
+    """Tamamlayıcılık ağırlığını [0.0, 0.4] aralığında güvenli float'a çevirir (varsayılan 0.15 = %15)."""
+    try:
+        w = float(raw_val)
+    except (TypeError, ValueError):
+        w = 0.15
+    return float(np.clip(w, 0.0, 0.40))
 
 
 def parse_max_slope(raw_val):
@@ -301,21 +361,27 @@ def query_point():
         lat = payload.get("lat")
         lon = payload.get("lon")
         p_solar = parse_solar_weight(payload.get("solar_weight", 0.5))
-        w_slope = parse_slope_weight(payload.get("slope_weight", 0.20))
+        w_slope = parse_slope_weight(payload.get("slope_weight", 0.15))
+        w_comp = parse_comp_weight(payload.get("comp_weight", 0.15))
         max_slope_deg = parse_max_slope(payload.get("max_slope_deg", 15.0))
         month_index = payload.get("month_index", None)
     else:
         lat = request.args.get("lat", type=float)
         lon = request.args.get("lon", type=float)
         p_solar = parse_solar_weight(request.args.get("solar_weight", 0.5))
-        w_slope = parse_slope_weight(request.args.get("slope_weight", 0.20))
+        w_slope = parse_slope_weight(request.args.get("slope_weight", 0.15))
+        w_comp = parse_comp_weight(request.args.get("comp_weight", 0.15))
         max_slope_deg = parse_max_slope(request.args.get("max_slope_deg", 15.0))
         month_index = request.args.get("month_index", default=None, type=int)
 
     if DATA["slope"] is None:
         w_slope = 0.0
-    w_solar = (1.0 - w_slope) * p_solar
-    w_wind = (1.0 - w_slope) * (1.0 - p_solar)
+    comp_grid = get_era5_comp_grid()
+    if comp_grid is None:
+        w_comp = 0.0
+    rem = max(0.0, 1.0 - w_slope - w_comp)
+    w_solar = rem * p_solar
+    w_wind = rem * (1.0 - p_solar)
 
     if lat is None or lon is None:
         return jsonify({"error": "Geçersiz koordinat (lat, lon gerekli)."}), 400
@@ -406,7 +472,18 @@ def query_point():
             if max_slope_deg is not None and raw_slp > max_slope_deg:
                 slope_excluded = True
 
-    hybrid_score_0_100 = (w_solar * norm_solar + w_wind * norm_wind + w_slope * norm_slope) * 100.0
+    norm_comp = 0.5
+    if comp_grid is not None:
+        raw_c = float(comp_grid[row_idx, col_idx])
+        if not np.isnan(raw_c):
+            norm_comp = float(np.clip(raw_c, 0.0, 1.0))
+
+    hybrid_score_0_100 = (
+        w_solar * norm_solar
+        + w_wind * norm_wind
+        + w_slope * norm_slope
+        + w_comp * norm_comp
+    ) * 100.0
 
     return jsonify(
         {
@@ -424,11 +501,13 @@ def query_point():
             "norm_solar_pct": round(norm_solar * 100.0, 1),
             "norm_wind_pct": round(norm_wind * 100.0, 1),
             "norm_slope_pct": round(norm_slope * 100.0, 1),
+            "norm_comp_pct": round(norm_comp * 100.0, 1),
             "slope_excluded": slope_excluded,
             "max_slope_deg": max_slope_deg,
             "solar_weight": round(w_solar, 3),
             "wind_weight": round(w_wind, 3),
             "slope_weight": round(w_slope, 3),
+            "comp_weight": round(w_comp, 3),
             "hybrid_score": round(hybrid_score_0_100, 1),
         }
     )
@@ -449,12 +528,17 @@ def suitability():
         mode = "hybrid"
 
     p_solar = parse_solar_weight(payload.get("solar_weight", 0.5))
-    w_slope = parse_slope_weight(payload.get("slope_weight", 0.20))
+    w_slope = parse_slope_weight(payload.get("slope_weight", 0.15))
+    w_comp = parse_comp_weight(payload.get("comp_weight", 0.15))
     max_slope_deg = parse_max_slope(payload.get("max_slope_deg", 15.0))
     if DATA["slope"] is None:
         w_slope = 0.0
-    w_solar = (1.0 - w_slope) * p_solar
-    w_wind = (1.0 - w_slope) * (1.0 - p_solar)
+    comp_grid = get_era5_comp_grid()
+    if comp_grid is None:
+        w_comp = 0.0
+    rem = max(0.0, 1.0 - w_slope - w_comp)
+    w_solar = rem * p_solar
+    w_wind = rem * (1.0 - p_solar)
     month_index = payload.get("month_index", None)
 
     is_monthly = False
@@ -561,7 +645,18 @@ def suitability():
     else:
         norm_slope = np.where(valid_mask, 1.0, np.nan)
 
-    hybrid_norm = w_solar * norm_solar + w_wind * norm_wind + w_slope * norm_slope
+    if comp_grid is not None:
+        sub_comp = comp_grid[row_start:row_stop, col_start:col_stop]
+        norm_comp = np.where(valid_mask, np.nan_to_num(sub_comp, nan=0.5), np.nan)
+    else:
+        norm_comp = np.where(valid_mask, 0.5, np.nan)
+
+    hybrid_norm = (
+        w_solar * norm_solar
+        + w_wind * norm_wind
+        + w_slope * norm_slope
+        + w_comp * norm_comp
+    )
 
     if mode == "solar":
         active_grid = (1.0 - w_slope) * norm_solar + w_slope * norm_slope
@@ -571,7 +666,7 @@ def suitability():
         mode_label = f"Wind + Eğim ({1.0 - w_slope:.2f}×Rüzgar + {w_slope:.2f}×Eğim)"
     else:
         active_grid = hybrid_norm
-        mode_label = f"Hybrid MCDA ({w_solar:.2f}×Güneş + {w_wind:.2f}×Rüzgar + {w_slope:.2f}×Eğim)"
+        mode_label = f"Hybrid MCDA ({w_solar:.2f}×G + {w_wind:.2f}×R + {w_slope:.2f}×E + {w_comp:.2f}×T)"
 
     flat_idx = int(np.nanargmax(active_grid))
     best_r_local, best_c_local = np.unravel_index(flat_idx, active_grid.shape)
@@ -587,6 +682,7 @@ def suitability():
     best_norm_solar = float(norm_solar[best_r_local, best_c_local])
     best_norm_wind = float(norm_wind[best_r_local, best_c_local])
     best_norm_slope = float(norm_slope[best_r_local, best_c_local])
+    best_norm_comp = float(norm_comp[best_r_local, best_c_local])
     best_hybrid_val = float(hybrid_norm[best_r_local, best_c_local])
     best_mode_score = float(active_grid[best_r_local, best_c_local])
 
@@ -627,6 +723,7 @@ def suitability():
             "solar_weight": round(w_solar, 3),
             "wind_weight": round(w_wind, 3),
             "slope_weight": round(w_slope, 3),
+            "comp_weight": round(w_comp, 3),
             "max_slope_deg": max_slope_deg,
             "image_data_url": f"data:image/png;base64,{b64_png}",
             "overlay_bounds": [[float(south), float(west)], [float(north), float(east)]],
@@ -641,6 +738,7 @@ def suitability():
                 "norm_solar": round(best_norm_solar, 3),
                 "norm_wind": round(best_norm_wind, 3),
                 "norm_slope": round(best_norm_slope, 3),
+                "norm_comp": round(best_norm_comp, 3),
                 "hybrid_score_0_1": round(best_hybrid_val, 3),
                 "hybrid_score_0_100": round(best_hybrid_val * 100.0, 1),
                 "active_mode_score_0_100": round(best_mode_score * 100.0, 1),
