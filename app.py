@@ -331,6 +331,7 @@ def era5_timeseries():
         {
             "available": True,
             "metadata": ERA5_DATA["metadata"],
+            "years": ERA5_DATA.get("years", []),
             "daily_dates": ERA5_DATA["daily_dates"],
             "month_labels": ERA5_DATA["month_labels"],
             "cell": cell,

@@ -627,11 +627,12 @@
             <!-- 1. ERA5 Zaman Serisi & Doğrulama Kartı -->
             <div class="card">
                 <div class="card-header">
-                    <div class="card-title">📈 ERA5 Zaman Serisi &amp; dCor</div>
+                    <div class="card-title">📈 ERA5 İklim &amp; dCor</div>
                     <div class="chart-tabs">
                         <button id="tab-monthly" class="chart-tab active" onclick="setEra5View('monthly')">Aylık</button>
+                        <button id="tab-yearly" class="chart-tab" onclick="setEra5View('yearly')">30 Yıl</button>
                         <button id="tab-daily" class="chart-tab" onclick="setEra5View('daily')">Günlük</button>
-                        <button id="tab-scatter" class="chart-tab" onclick="setEra5View('scatter')">Dağılım (dCor)</button>
+                        <button id="tab-scatter" class="chart-tab" onclick="setEra5View('scatter')">dCor</button>
                     </div>
                 </div>
                 <div id="era5-subtitle" class="hint-text" style="font-size:11.5px;">
@@ -1158,6 +1159,7 @@
             return {
                 available: true,
                 metadata: full.metadata,
+                years: full.years || [],
                 daily_dates: full.daily_dates,
                 month_labels: full.month_labels,
                 cell: full.cells[`${bestI}_${bestJ}`]
@@ -1167,6 +1169,7 @@
         function setEra5View(view) {
             currentEra5View = view;
             document.getElementById('tab-monthly').className = 'chart-tab' + (view === 'monthly' ? ' active' : '');
+            document.getElementById('tab-yearly').className = 'chart-tab' + (view === 'yearly' ? ' active' : '');
             document.getElementById('tab-daily').className = 'chart-tab' + (view === 'daily' ? ' active' : '');
             document.getElementById('tab-scatter').className = 'chart-tab' + (view === 'scatter' ? ' active' : '');
             if (lastEra5Payload) {
@@ -1195,11 +1198,13 @@
             const cell = payload.cell;
             const meta = payload.metadata;
             const isDaily = currentEra5View === 'daily';
+            const isYearly = currentEra5View === 'yearly';
             const isScatter = currentEra5View === 'scatter';
 
+            const yrTag = meta.num_years && meta.num_years > 1 ? `${meta.num_years} Yıl • ` : '';
             document.getElementById('era5-subtitle').innerHTML =
-                `<b>${ctxInfo.label}</b> → En yakın ERA5 hücresi: <b>${cell.lat.toFixed(2)}°K, ${cell.lon.toFixed(2)}°D</b> ` +
-                `<span style="color:#64748b;">(${meta.start_date} – ${meta.end_date}, ${meta.num_days} gün)</span>`;
+                `<b>${ctxInfo.label}</b> → ERA5: <b>${cell.lat.toFixed(2)}°K, ${cell.lon.toFixed(2)}°D</b> ` +
+                `<span style="color:#64748b;">(${yrTag}${meta.start_date} – ${meta.end_date}, ${meta.num_days.toLocaleString('tr-TR')} gün)</span>`;
 
             const canvas = document.getElementById('era5Chart');
             const ctx = canvas.getContext('2d');
@@ -1270,26 +1275,28 @@
                     }
                 });
             } else {
-                const labels = isDaily ? payload.daily_dates : payload.month_labels;
-                const solarSeries = isDaily ? cell.daily_solar : cell.monthly_solar;
-                const windSeries = isDaily ? cell.daily_wind : cell.monthly_wind;
+                const useYearly = isYearly && payload.years && payload.years.length > 1 && cell.yearly_solar;
+                const labels = useYearly ? payload.years.map(String) : (isDaily ? payload.daily_dates : payload.month_labels);
+                const solarSeries = useYearly ? cell.yearly_solar : (isDaily ? cell.daily_solar : cell.monthly_solar);
+                const windSeries = useYearly ? cell.yearly_wind : (isDaily ? cell.daily_wind : cell.monthly_wind);
+                const asLine = isDaily || useYearly;
 
                 era5ChartInstance = new Chart(ctx, {
-                    type: isDaily ? 'line' : 'bar',
+                    type: asLine ? 'line' : 'bar',
                     data: {
                         labels: labels,
                         datasets: [
                             {
-                                type: isDaily ? 'line' : 'bar',
+                                type: asLine ? 'line' : 'bar',
                                 label: 'Güneş (kWh/m²/gün)',
                                 data: solarSeries,
                                 borderColor: '#f59e0b',
-                                backgroundColor: isDaily ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.55)',
-                                borderWidth: isDaily ? 1.6 : 1,
-                                pointRadius: isDaily ? 0 : 2,
-                                fill: isDaily,
+                                backgroundColor: asLine ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.55)',
+                                borderWidth: asLine ? 1.8 : 1,
+                                pointRadius: isDaily ? 0 : 2.2,
+                                fill: asLine,
                                 yAxisID: 'ySolar',
-                                borderRadius: isDaily ? 0 : 4
+                                borderRadius: asLine ? 0 : 4
                             },
                             {
                                 type: 'line',
@@ -1298,7 +1305,7 @@
                                 borderColor: '#38bdf8',
                                 backgroundColor: 'rgba(56, 189, 248, 0.15)',
                                 borderWidth: 2,
-                                pointRadius: isDaily ? 0 : 3,
+                                pointRadius: isDaily ? 0 : 2.5,
                                 tension: 0.25,
                                 yAxisID: 'yWind'
                             }
@@ -1315,7 +1322,7 @@
                         },
                         scales: {
                             x: {
-                                ticks: { color: '#94a3b8', font: { size: 9.5 }, maxTicksLimit: isDaily ? 6 : 12 },
+                                ticks: { color: '#94a3b8', font: { size: 9.5 }, maxTicksLimit: isDaily ? 6 : (useYearly ? 10 : 12) },
                                 grid: { color: 'rgba(51, 65, 85, 0.35)' }
                             },
                             ySolar: {
@@ -1357,7 +1364,7 @@
                         <div class="metric-sub">${dcorInfo.text}</div>
                     </div>
                     <div class="metric-box full">
-                        <div class="metric-label">ERA5 Dönem Ort. (0.25° Grid)</div>
+                        <div class="metric-label">ERA5 ${meta.num_years && meta.num_years > 1 ? meta.num_years + ' Yıllık İklim Normali' : 'Dönem Ort.'} (0.25° Grid)</div>
                         <div class="metric-value" style="font-size:13px; color:#fbbf24;">
                             ${s.solar_daily_mean_kwh_m2} kWh/m²/gün
                             <span style="color:#38bdf8; margin-left:8px;">• Rüzgar: ${s.wind_mean_ms} m/s (Maks: ${s.wind_max_daily_ms})</span>
@@ -2189,7 +2196,7 @@
                     ${s ? `
                     <div style="border:1px solid #cbd5e1; border-radius:7px; padding:9px 11px; margin-bottom:10px; background:#ffffff;">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                            <div style="font-size:11px; font-weight:700; color:#0f172a; text-transform:uppercase;">📈 ERA5 Reanalysis (2025) Zaman Serisi ve Doğrulama</div>
+                            <div style="font-size:11px; font-weight:700; color:#0f172a; text-transform:uppercase;">📈 ERA5 Reanalysis (${ctx.era5Meta && ctx.era5Meta.num_years > 1 ? ctx.era5Meta.start_date.slice(0,4) + '–' + ctx.era5Meta.end_date.slice(0,4) + ' • ' + ctx.era5Meta.num_years + ' Yıl' : '2025'}) Zaman Serisi</div>
                             <div style="font-size:9.5px; color:#475569;">ERA5 Hücre: ${ctx.era5Cell.lat.toFixed(2)}°K, ${ctx.era5Cell.lon.toFixed(2)}°D | Günlük Ort: ${s.solar_daily_mean_kwh_m2} kWh/m²/gün (${s.solar_annual_ghi_kwh_m2} kWh/m²/yıl) | Rüzgar: ${s.wind_mean_ms} m/s</div>
                         </div>
                         ${chartImg ? `<div style="background:#0f172a; border-radius:6px; padding:6px; text-align:center;"><img src="${chartImg}" style="max-width:100%; max-height:185px;" /></div>` : ''}
